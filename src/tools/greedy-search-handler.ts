@@ -24,17 +24,12 @@ type GreedySearchParams = {
 	query: string;
 	engine?: string;
 	synthesize?: boolean;
-	synthesizer?: string;
-	depth?: "fast" | "standard" | "deep" | "research" | string;
+	depth?: "research" | string;
 	breadth?: number;
 	iterations?: number;
 	maxSources?: number;
-	researchOutDir?: string;
-	writeResearchBundle?: boolean;
 	fullAnswer?: boolean;
-	headless?: boolean;
 	visible?: boolean;
-	alwaysVisible?: boolean;
 };
 
 type ToolTheme = {
@@ -104,16 +99,10 @@ export function registerGreedySearchTool(pi: ExtensionAPI, baseDir: string) {
 					default: false,
 				}),
 			),
-			synthesizer: Type.Optional(
-				Type.String({
-					description:
-						'Synthesis engine for synthesize=true. Defaults to ~/.pi/greedyconfig synthesizer (currently "gemini" by default). Supported: "gemini", "chatgpt".',
-				}),
-			),
 			depth: Type.Optional(
 				Type.String({
 					description:
-						'Deprecated except "research". Use depth="research" for the iterative research workflow. Research child searches use ~/.pi/greedyconfig engines; Gemini handles research planning/final synthesis. Legacy values: "fast" skips source fetching; "standard"/"deep" alias synthesize=true.',
+						'Use depth="research" for the iterative research workflow (plans follow-up actions, fetches/dedupes sources, extracts learnings, writes a cited bundle). Research child searches use ~/.pi/greedyconfig engines; Gemini handles planning and final synthesis. Legacy "fast"/"standard"/"deep" values were removed — use synthesize: true for a synthesis pass.',
 				}),
 			),
 			breadth: Type.Optional(
@@ -136,19 +125,6 @@ export function registerGreedySearchTool(pi: ExtensionAPI, baseDir: string) {
 						'Only for depth="research": maximum fetched sources for the final report, 3-12.',
 				}),
 			),
-			researchOutDir: Type.Optional(
-				Type.String({
-					description:
-						'Only for depth="research": optional directory for the structured research bundle. Defaults to .pi/greedysearch-research/<timestamp>_<query>.',
-				}),
-			),
-			writeResearchBundle: Type.Optional(
-				Type.Boolean({
-					description:
-						'Only for depth="research": write the structured research bundle to disk (default true).',
-					default: true,
-				}),
-			),
 			fullAnswer: Type.Optional(
 				Type.Boolean({
 					description:
@@ -156,24 +132,10 @@ export function registerGreedySearchTool(pi: ExtensionAPI, baseDir: string) {
 					default: false,
 				}),
 			),
-			headless: Type.Optional(
-				Type.Boolean({
-					description:
-						"Set to false to show Chrome window (headless is the default). Set GREEDY_SEARCH_VISIBLE=1 to disable headless globally.",
-					default: true,
-				}),
-			),
 			visible: Type.Optional(
 				Type.Boolean({
 					description:
-						"Set to true to always use visible Chrome for this search. Alias for headless: false.",
-					default: false,
-				}),
-			),
-			alwaysVisible: Type.Optional(
-				Type.Boolean({
-					description:
-						"Set to true to keep GreedySearch in visible Chrome mode for this search. Alias for visible: true.",
+						"Set to true to use visible Chrome for this search (headless is the default; visible also helps when an engine needs a login/captcha solved interactively). Set GREEDY_SEARCH_VISIBLE=1 to force visible mode globally.",
 					default: false,
 				}),
 			),
@@ -186,27 +148,13 @@ export function registerGreedySearchTool(pi: ExtensionAPI, baseDir: string) {
 		) => {
 			const { query, fullAnswer: fullAnswerParam } = params;
 			const engine = stripQuotes(params.engine ?? "all") || "all";
-			const depthRaw = stripQuotes(params.depth ?? "") as
-				| "fast"
-				| "standard"
-				| "deep"
-				| "research"
-				| "";
+			const depthRaw = stripQuotes(params.depth ?? "") as "research" | "";
 			const researchMode = depthRaw === "research";
-			const legacyFast = depthRaw === "fast";
-			const legacySynthesisDepth = depthRaw === "standard" || depthRaw === "deep";
-			const synthesize =
-				engine === "all" &&
-				!legacyFast &&
-				(params.synthesize === true || legacySynthesisDepth);
+			const synthesize = engine === "all" && params.synthesize === true;
 			const effectiveEngine = researchMode ? "all" : engine;
 			const env = process.env as Record<string, string | undefined>;
 			const visible =
-				params.visible === true ||
-				params.alwaysVisible === true ||
-				params.headless === false ||
-				env.GREEDY_SEARCH_VISIBLE === "1" ||
-				env.GREEDY_SEARCH_ALWAYS_VISIBLE === "1";
+				params.visible === true || env.GREEDY_SEARCH_VISIBLE === "1";
 			const headless = !visible;
 
 			if (!cdpAvailable(baseDir)) return cdpMissingResult();
@@ -222,16 +170,7 @@ export function registerGreedySearchTool(pi: ExtensionAPI, baseDir: string) {
 					flags.push("--iterations", String(params.iterations));
 				if (typeof params.maxSources === "number")
 					flags.push("--max-sources", String(params.maxSources));
-				if (typeof params.researchOutDir === "string")
-					flags.push("--research-out-dir", params.researchOutDir);
-				if (params.writeResearchBundle === false)
-					flags.push("--no-research-bundle");
-			} else if (legacyFast) flags.push("--fast");
-			else if (depthRaw === "deep") flags.push("--depth", "deep");
-			else if (synthesize) flags.push("--synthesize");
-			if (synthesize && typeof params.synthesizer === "string") {
-				flags.push("--synthesizer", params.synthesizer);
-			}
+			} else if (synthesize) flags.push("--synthesize");
 
 			const onProgress = makeProgressTracker(
 				effectiveEngine === "all" ? ALL_ENGINES : [effectiveEngine],

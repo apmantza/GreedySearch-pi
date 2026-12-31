@@ -17,18 +17,19 @@ greedy_search({ query: "What is Redis?", depth: "research", maxSources: 5 });
 
 - `query` — required search/research question.
 - `fullAnswer` — return complete engine output instead of a preview.
-- `headless` — defaults to `true`; set to `false` to show Chrome.
-- `visible` / `alwaysVisible` — force visible Chrome for this run.
+- `visible` — use visible Chrome for this run (headless is the default;
+  visible also helps when an engine needs a login/captcha solved
+  interactively).
 
 ### Normal Search
 
 - `engine` — `all` by default. Supported individual engines:
   `perplexity`, `google`, `chatgpt`, `gemini`, and `semantic-scholar`.
 - `synthesize` — for `engine: "all"`, synthesize fetched sources with the
-  configured synthesizer.
-- `synthesizer` — `gemini` or `chatgpt`.
-- `depth` — legacy `fast` / `standard` / `deep` aliases are still accepted;
-  prefer `synthesize` for normal search.
+  synthesizer configured in `~/.pi/greedyconfig` (`synthesizer` key).
+- `depth` — set to `"research"` to run the iterative research workflow.
+  The legacy `fast` / `standard` / `deep` aliases were removed in 2.2.0 —
+  use `synthesize: true` for a synthesis pass.
 
 ### Research
 
@@ -36,8 +37,6 @@ greedy_search({ query: "What is Redis?", depth: "research", maxSources: 5 });
 - `breadth` — actions per round, 1-5.
 - `iterations` — rounds, 1-3.
 - `maxSources` — fetched source cap, 3-12.
-- `researchOutDir` — custom bundle directory.
-- `writeResearchBundle` — write the bundle to disk; default `true`.
 
 ## Search Modes
 

@@ -71,15 +71,10 @@ const GREEDY_SEARCH_SCHEMA = {
 			description:
 				'Only for engine="all": synthesize the multi-engine results and fetched sources.',
 		},
-		synthesizer: {
-			type: "string",
-			description:
-				'Synthesis engine for synthesize=true. Defaults to ~/.pi/greedyconfig synthesizer ("gemini" by default). Supported: "gemini", "chatgpt".',
-		},
 		depth: {
 			type: "string",
 			description:
-				'Use "research" for the iterative research workflow. Legacy values: "fast" skips source fetching; "standard"/"deep" alias synthesize=true.',
+				'Use "research" for the iterative research workflow (plans follow-up actions, fetches/dedupes sources, extracts learnings, writes a cited bundle). Research child searches use ~/.pi/greedyconfig engines; Gemini handles planning and final synthesis. Legacy "fast"/"standard"/"deep" values were removed — use synthesize: true for a synthesis pass.',
 		},
 		breadth: {
 			type: "number",
@@ -97,17 +92,6 @@ const GREEDY_SEARCH_SCHEMA = {
 			type: "number",
 			description:
 				'Only for depth="research": maximum fetched sources for the final report, 3-12.',
-		},
-		researchOutDir: {
-			type: "string",
-			description:
-				'Only for depth="research": optional directory for the structured research bundle.',
-		},
-		writeResearchBundle: {
-			type: "boolean",
-			default: true,
-			description:
-				'Only for depth="research": write the structured research bundle to disk.',
 		},
 		fullAnswer: {
 			type: "boolean",
@@ -171,12 +155,7 @@ function buildSearchFlags(args) {
 	const engine = String(args.engine ?? "all").trim() || "all";
 	const depthRaw = String(args.depth ?? "").trim();
 	const researchMode = depthRaw === "research";
-	const legacyFast = depthRaw === "fast";
-	const legacySynthesisDepth = depthRaw === "standard" || depthRaw === "deep";
-	const synthesize =
-		engine === "all" &&
-		!legacyFast &&
-		(args.synthesize === true || legacySynthesisDepth);
+	const synthesize = engine === "all" && args.synthesize === true;
 	const effectiveEngine = researchMode ? "all" : engine;
 	const visible = args.visible === true || process.env.GREEDY_SEARCH_VISIBLE === "1";
 
@@ -191,18 +170,8 @@ function buildSearchFlags(args) {
 			flags.push("--iterations", String(args.iterations));
 		if (typeof args.maxSources === "number")
 			flags.push("--max-sources", String(args.maxSources));
-		if (typeof args.researchOutDir === "string")
-			flags.push("--research-out-dir", args.researchOutDir);
-		if (args.writeResearchBundle === false) flags.push("--no-research-bundle");
-	} else if (legacyFast) {
-		flags.push("--fast");
-	} else if (depthRaw === "deep") {
-		flags.push("--depth", "deep");
 	} else if (synthesize) {
 		flags.push("--synthesize");
-	}
-	if (synthesize && typeof args.synthesizer === "string") {
-		flags.push("--synthesizer", args.synthesizer);
 	}
 	if (typeof args.locale === "string" && args.locale) {
 		flags.push("--locale", args.locale);

@@ -74,8 +74,7 @@ Headless is the default. Visible mode can be forced per call:
 
 ```js
 greedy_search({ query: "test", engine: "perplexity", visible: true });
-greedy_search({ query: "test", engine: "perplexity", alwaysVisible: true });
-greedy_search({ query: "test", engine: "perplexity", headless: false });
+greedy_search({ query: "test", engine: "perplexity" });  // headless by default
 ```
 
 CLI equivalents:
