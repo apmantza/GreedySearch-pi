@@ -14,18 +14,24 @@ export const HEADLESS_RECOVERY_ENGINES = [
 // wall) or structural (page redesign), not session-level.
 const NON_RECOVERABLE_BLOCKED_BY = new Set([
 	"rate-limit",
-	// chatgpt.com now requires a signed-in account to use the chat input.
-	// The anonymous landing page only exposes a decorative <textarea> with
-	// a "Log in / Sign up" wall; cookies from a visible session don't help
-	// because there is no session to fall back to.
+	// Account-level walls (Perplexity signup wall, chatgpt signed-in
+	// flows): no session exists to fall back to, so visible-mode cookies
+	// cannot help. The extractor classifies these via its envelope so no
+	// visible retry burns a minute on an unwinnable block.
 	"login-required",
 ]);
 
 const HEADLESS_BLOCKED_PATTERN =
-	/timed out|timeout|verification|captcha|cloudflare|turnstile|input not found|ask-input|copy button hidden|sign.in|login required/i;
+	/timed out|timeout|verification|captcha|cloudflare|turnstile|input not found|ask-input|copy button hidden/i;
 
 const MANUAL_VERIFICATION_PATTERN =
-	/needs-human|verification required|please solve|captcha|cloudflare|turnstile|could not be completed automatically|manual intervention|sign.in|login required/i;
+	/needs-human|verification required|please solve|captcha|cloudflare|turnstile|could not be completed automatically|manual intervention/i;
+
+// A plain-string error (no envelope) naming an account-level wall still
+// means visible recovery cannot help: visible retries may have churned a
+// shared Chrome mid-fan-out when these errors arrived as strings after a
+// daemon loss (2026-12). The legacy fallback pattern above therefore
+// excludes the sign-in/login spellings that this pattern also excludes.
 
 export function isHeadlessBlockedError(error) {
 	return HEADLESS_BLOCKED_PATTERN.test(String(error || ""));

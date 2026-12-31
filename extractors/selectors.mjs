@@ -7,7 +7,11 @@ export const SELECTORS = {
 	// Perplexity (perplexity.ai)
 	// ──────────────────────────────────────────────
 	perplexity: {
-		input: "#ask-input",
+		// Composer is a Lexical contenteditable (2026-12 redesign): the old
+		// `#ask-input` id is gone and no <textarea> exists. Exactly one
+		// `div[data-lexical-editor]` exists on the homepage, so the
+		// structural selector stays language-agnostic.
+		input: 'div[data-lexical-editor="true"][contenteditable="true"]',
 		// Note: copy button found via JS in extractor (language-agnostic)
 		copyButton: null,
 		sourceItem: "[data-pplx-citation-url]",

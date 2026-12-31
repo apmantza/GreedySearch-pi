@@ -35,8 +35,9 @@ const GLOBAL_VAR = "__chatgptClipboard";
 //   * Signed-in conversations at /c/<uuid> use a ProseMirror editor
 //     (`div.ProseMirror`) and `data-message-author-role` on responses.
 //   * Anonymous /uc/<uuid> conversations (no sign-in) use a plain
-//     `<textarea name="prompt">` and render the response as
-//     `You said:` / `ChatGPT said:` text blocks without role attributes.
+//     `<textarea name="prompt">` and render the conversation as a list of
+//     `<li data-message-role="user|assistant">` turns; the assistant turn
+//     carries `data-message-complete` once streaming finishes.
 // The dispatch happens in main() based on which selector resolves first.
 const PROSE_SELECTOR = "div.ProseMirror";
 const LANDING_TEXTAREA_SELECTOR = 'textarea[name="prompt"]';
@@ -44,12 +45,21 @@ const SEND_SELECTOR = 'button[data-testid="send-button"]';
 const LANDING_SEND_SELECTOR = 'button[aria-label="Send message"]';
 const COPY_SELECTOR = 'button[data-testid="copy-turn-action-button"]';
 
-// Anonymous-chat response markers. ChatGPT renders the assistant reply
-// between "ChatGPT said:" and a trailing footer ("ChatGPT is AI and can
-// make mistakes." or "Chat with ChatGPT"). ExtractAnswerAnonymous uses
-// these to slice out the response body without relying on role attrs.
-const ANONYMOUS_RESPONSE_PREFIX = "ChatGPT said:";
-const ANONYMOUS_USER_MARKER = "You said:";
+// Anonymous-chat response locator. The anonymous /uc/ surface renders the
+// conversation as a list of semantic turns: <li data-message-role="user">
+// for the query and <li data-message-role="assistant"
+// data-message-complete> for the response (complete once streaming
+// finishes). The old prose-marker slicing ("ChatGPT said:" / "You said:"
+// literal labels) rotted when ChatGPT dropped those labels from the UI
+// (2026-12); role attributes are locale-proof and whitespace-proof. A
+// legacy `[data-message-author-role]` fallback keeps the extractor working
+// against a signed-in-style DOM.
+const CHATGPT_ANON_ASSISTANT_EXPR = `(() => {
+	const lis = document.querySelectorAll('li[data-message-role="assistant"]');
+	if (lis.length) return lis[lis.length - 1];
+	const legacy = document.querySelectorAll('[data-message-author-role="assistant"]');
+	return legacy.length ? legacy[legacy.length - 1] : null;
+})()`;
 
 const CHATGPT_RESPONSE_SELECTOR = String.raw`(() => {
 	const all = document.querySelectorAll('[data-message-author-role]');
@@ -178,11 +188,13 @@ async function typeAndSubmitLanding(tab, query) {
 }
 
 /**
- * Wait for the anonymous `/uc/<uuid>` chat response. The page renders
- * "ChatGPT said:" once the model begins streaming and removes the
- * "Stop generating" button when streaming completes. We resolve on either
- * the disappearance of the stop button OR a stable body length under
- * "ChatGPT said:" for 3 consecutive polls.
+ * Wait for the anonymous `/uc/<uuid>` chat response. The assistant turn is
+ * `li[data-message-role="assistant"]`; its `data-message-complete`
+ * attribute marks the end of streaming and the "Stop generating" button
+ * disappears with it. We resolve when the turn reports complete, or when
+ * its text is stable across 2 polls with no stop button (covers a future
+ * UI that drops the attribute), or at the deadline with whatever text has
+ * rendered.
  */
 async function waitForAnonymousResponse(tab, timeoutMs = 35000) {
 	const expr = `
@@ -190,29 +202,27 @@ async function waitForAnonymousResponse(tab, timeoutMs = 35000) {
 			const _deadline = Date.now() + ${timeoutMs};
 			let _last = '';
 			let _stable = 0;
+			function _assistantEl() {
+				return (${CHATGPT_ANON_ASSISTANT_EXPR});
+			}
 			function _poll() {
 				try {
-					const stopBtn = !!document.querySelector('button[aria-label="Stop generating"]');
-					const txt = document.body.innerText || '';
-					const idx = txt.indexOf(${JSON.stringify(ANONYMOUS_RESPONSE_PREFIX)});
-					if (idx < 0) {
-						if (Date.now() < _deadline) setTimeout(_poll, 600);
-						else resolve({ done: false, reason: 'no-prefix', length: 0 });
-						return;
-					}
-					const slice = txt.slice(idx);
-					if (!stopBtn && slice === _last) {
+					const el = _assistantEl();
+					const txt = el ? (el.innerText || '').trim() : '';
+					const complete = el ? el.hasAttribute('data-message-complete') : false;
+					const stopBtn = !!document.querySelector('button[aria-label="Stop generating"], button[data-testid="stop-button"]');
+					if (txt && !stopBtn && (complete || txt === _last)) {
 						_stable++;
-						if (_stable >= 3) {
-							resolve({ done: true, length: slice.length, body: slice });
+						if (_stable >= 2) {
+							resolve({ done: true, length: txt.length, body: txt });
 							return;
 						}
 					} else {
 						_stable = 0;
-						_last = slice;
 					}
+					_last = txt;
 					if (Date.now() < _deadline) setTimeout(_poll, 600);
-					else resolve({ done: true, length: slice.length, body: slice });
+					else resolve({ done: !!txt, length: txt.length, body: txt, reason: txt ? 'deadline-with-text' : 'no-response' });
 				} catch (_) {
 					resolve({ done: false, reason: 'poll-error', length: 0 });
 				}
@@ -230,38 +240,21 @@ async function waitForAnonymousResponse(tab, timeoutMs = 35000) {
 
 /**
  * Extract the assistant response text from the anonymous /uc/ page.
- * Strategy: find "ChatGPT said:" in body.innerText, then take the text
- * up to the next "You said:" marker (next user turn) or up to the first
- * known footer phrase. Returns the cleaned body and an empty sources
- * array (anonymous chat doesn't expose citation links).
+ * Strategy: read the last `li[data-message-role="assistant"]` turn
+ * (legacy fallback: last `[data-message-author-role="assistant"]`). The
+ * turn's innerText is exactly the answer — the footer ("ChatGPT is AI and
+ * can make mistakes.") lives outside the turn element. Returns an empty
+ * sources array (anonymous chat doesn't expose citation links).
  */
 async function extractAnswerAnonymous(tab) {
 	const raw = await cdp([
 		"eval",
 		tab,
 		`(() => {
-			const txt = document.body.innerText || '';
-			const prefixIdx = txt.indexOf(${JSON.stringify(ANONYMOUS_RESPONSE_PREFIX)});
-			if (prefixIdx < 0) return JSON.stringify({ answer: '', skipped: 'no-prefix' });
-			const afterPrefix = txt.slice(prefixIdx + ${JSON.stringify(ANONYMOUS_RESPONSE_PREFIX)}.length);
-			// Strip leading whitespace/newlines after "ChatGPT said:"
-			let body = afterPrefix.replace(/^s+/, '');
-			// Truncate at the next user turn or any known footer marker
-			const stopMarkers = [
-				${JSON.stringify(ANONYMOUS_USER_MARKER)},
-				'ChatGPT is AI and can make mistakes.',
-				'Chat with ChatGPT',
-				"You'll get smarter responses",
-				'Response complete',
-				'Log in\\nSign up for free',
-			];
-			let cutAt = body.length;
-			for (const m of stopMarkers) {
-				const i = body.indexOf(m);
-				if (i >= 0 && i < cutAt) cutAt = i;
-			}
-			body = body.slice(0, cutAt).trim();
-			return JSON.stringify({ answer: body, sources: [], skipped: body ? null : 'empty' });
+			const el = (${CHATGPT_ANON_ASSISTANT_EXPR});
+			if (!el) return JSON.stringify({ answer: '', sources: [], skipped: 'no-assistant-turn' });
+			const answer = (el.innerText || '').trim();
+			return JSON.stringify({ answer, sources: [], skipped: answer ? null : 'empty' });
 		})()`,
 	]);
 	try {
@@ -579,7 +572,8 @@ async function main() {
 		//   * Signed-in: ProseMirror editor + `data-message-author-role`
 		//     assistant messages + `button[data-testid="send-button"]`.
 		//   * Anonymous /uc/<uuid>: plain <textarea name="prompt"> +
-		//     `button[aria-label="Send message"]` + plain-text response.
+		//     `button[aria-label="Send message"]` + turns rendered as
+		//     `li[data-message-role="assistant"]`.
 		// Try the signed-in selector first; fall back to the textarea
 		// when the user is anonymous. The dispatch flag (`usedLandingInput`)
 		// picks the right type/submit/wait/extract path downstream.
@@ -726,31 +720,10 @@ async function main() {
 				throw new Error(message);
 			}
 		}
-		// If the DOM fallback skipped the response (no real assistant
-		// message after the user's query), surface a clear error so the
-		// caller doesn't silently consume the static homepage greeting
-		// card as a real answer. The static card lives on chatgpt.com
-		// before any conversation; without this guard the extractor used
-		// to return "Hello! How can I help you today?" as a successful
-		// response to every query.
-		if (!answer) {
-			env.blockedBy = "no-response";
-			env.skipped = skipped || null;
-			let message = "ChatGPT returned no answer — assistant never responded";
-			if (skipped === "no-user-message") {
-				message = "ChatGPT still on homepage — query was not submitted";
-			} else if (skipped === "no-assistant-response") {
-				message = "ChatGPT did not return an assistant response after submit";
-			} else if (
-				skipped === "header-stub" ||
-				skipped === "citation-stub" ||
-				skipped === "still-streaming"
-			) {
-				message =
-					"ChatGPT response did not finish rendering after 3 retries — assistant never rendered the body";
-			}
-			throw new Error(message);
-		}
+		// Both paths above throw on an empty answer, so reaching here means
+		// we have one. (The old outer `if (!answer)` guard here was dead code
+		// that referenced an undefined `skipped` — removed; it would have
+		// thrown a ReferenceError had either path ever stopped throwing.)
 		logStage(env, "done", startTime);
 
 		const finalUrl = await cdp(["eval", tab, "document.location.href"]).catch(

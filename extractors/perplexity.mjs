@@ -513,6 +513,43 @@ async function main() {
 
 		const { answer, sources } = await extractAnswer(tab, env);
 
+		// Signup wall (2026-12): Perplexity gates anonymous queries behind an
+		// account. The "answer" the full submit→stream→clipboard pipeline
+		// returns is the UI string "Sign up and repeat your request." and a
+		// visible [role=dialog] sign-in modal ("Sign in to continue using
+		// Perplexity" + Continue with Google/Apple/email) sits over the
+		// page — reproduced on a fresh profile in both headless and visible
+		// mode. Detect both and report login-required (already registered in
+		// NON_RECOVERABLE_BLOCKED_BY, so visible recovery won't retry it)
+		// instead of letting the wall text masquerade as an answer. The
+		// exact-string match avoids false positives on legitimate answers
+		// that merely mention signing up; the dialog check keys on brand
+		// names (Perplexity/Google/Apple), which survive locale changes.
+		const wallAnswer = answer.trim().toLowerCase().replace(/\.$/, "");
+		const loginDialog = await cdp([
+			"eval",
+			tab,
+			`(() => {
+				const dlgs = Array.from(document.querySelectorAll('[role="dialog"], dialog'));
+				for (const d of dlgs) {
+					const r = d.getBoundingClientRect();
+					if (r.width <= 0 || r.height <= 0) continue;
+					const t = (d.getAttribute('aria-label') || '') + ' ' + (d.innerText || '');
+					if (/perplexity/i.test(t) && /google|apple/i.test(t)) return 'login-dialog';
+				}
+				return '';
+			})()`,
+		]).catch(() => "");
+		if (
+			wallAnswer === "sign up and repeat your request" ||
+			loginDialog === "login-dialog"
+		) {
+			env.blockedBy = "login-required";
+			throw new Error(
+				"Perplexity requires sign-in — anonymous queries are gated behind an account (signup wall)",
+			);
+		}
+
 		if (!answer)
 			throw new Error("No answer extracted — Perplexity may not have responded");
 
