@@ -47,72 +47,13 @@ function sendError(id, code, message, data) {
 	send({ jsonrpc: "2.0", id, error: { code, message, ...(data ? { data } : {}) } });
 }
 
-// ── Tool schemas ────────────────────────────────────────────────────────
-// Mirrors src/tools/greedy-search-handler.ts parameter names/semantics so
-// the MCP contract matches the in-pi tool contract.
+// ── Tool schemas ──────────────────────────────────────────────────────────
+// Rendered from the shared contract (src/tool-contract.mjs) so the MCP
+// surface always matches the pi tool and CLI help.
 
-const ENGINE_DESCRIPTION =
-	'Engine to use: "all" (default, fans out to configured engines and fetches top sources), ' +
-	'"perplexity" (p), "google" (g), "chatgpt" (gpt), "gemini" (gem). ' +
-	'Research engine: "semantic-scholar" (s2).';
+import { renderMcpSchema, TOOL_DESCRIPTION, TOOL_NAME } from "../src/tool-contract.mjs";
 
-const GREEDY_SEARCH_SCHEMA = {
-	type: "object",
-	properties: {
-		query: { type: "string", description: "The search query" },
-		engine: {
-			type: "string",
-			default: "all",
-			description: ENGINE_DESCRIPTION,
-		},
-		synthesize: {
-			type: "boolean",
-			default: false,
-			description:
-				'Only for engine="all": synthesize the multi-engine results and fetched sources.',
-		},
-		depth: {
-			type: "string",
-			description:
-				'Use "research" for the iterative research workflow (plans follow-up actions, fetches/dedupes sources, extracts learnings, writes a cited bundle). Research child searches use ~/.pi/greedyconfig engines; Gemini handles planning and final synthesis. Legacy "fast"/"standard"/"deep" values were removed — use synthesize: true for a synthesis pass.',
-		},
-		breadth: {
-			type: "number",
-			default: 3,
-			description:
-				'Only for depth="research": number of parallel research directions per round, 1-5.',
-		},
-		iterations: {
-			type: "number",
-			default: 2,
-			description:
-				'Only for depth="research": number of iterative research rounds, 1-3.',
-		},
-		maxSources: {
-			type: "number",
-			description:
-				'Only for depth="research": maximum fetched sources for the final report, 3-12.',
-		},
-		fullAnswer: {
-			type: "boolean",
-			default: false,
-			description:
-				"When true, returns the complete answer instead of a truncated preview.",
-		},
-		locale: {
-			type: "string",
-			description:
-				'Force results language (e.g. "en", "de", "fr"). Defaults to GREEDY_SEARCH_LOCALE or "en".',
-		},
-		visible: {
-			type: "boolean",
-			default: false,
-			description:
-				"Set to true to always use visible Chrome for this search (e.g. to solve a login/captcha challenge).",
-		},
-	},
-	required: ["query"],
-};
+const GREEDY_SEARCH_SCHEMA = renderMcpSchema();
 
 const GREEDY_FETCH_SCHEMA = {
 	type: "object",
@@ -129,12 +70,8 @@ const GREEDY_FETCH_SCHEMA = {
 
 const TOOLS = [
 	{
-		name: "greedy_search",
-		description:
-			"WEB/RESEARCH SEARCH ONLY — searches live web via Perplexity, Google AI, ChatGPT, and Gemini, " +
-			"plus opt-in research through Semantic Scholar, using local headless Chrome automation " +
-			"(no API keys needed). Research mode (depth: \"research\") plans follow-up actions, fetches sources, " +
-			"audits citations, and writes a structured research bundle on disk. Searches take roughly 1-5 minutes.",
+		name: TOOL_NAME,
+		description: TOOL_DESCRIPTION,
 		inputSchema: GREEDY_SEARCH_SCHEMA,
 	},
 	{

@@ -150,6 +150,51 @@ if (["", "all", "unit", "quick", "smoke", "synth"].includes(mode)) {
 		else failMsg(`normalize: ${label} — expected "${expected}", got "${got}"`);
 	}
 
+	subsection("Tool contract parity — one layer feeds tool/MCP/CLI");
+	// Guards the src/tool-contract.mjs seam: if the runtime engine registry
+	// gains or loses an engine, or a CLI flag's contract spelling drifts from
+	// the flag the parser actually consumes, all three surfaces would silently
+	// disagree. Recurrence: the 2026-12 collapse left MCP with a locale param
+	// the pi tool lacked, and three spellings (headless/visible/alwaysVisible)
+	// of one boolean across surfaces.
+	const contract = await import("./src/tool-contract.mjs");
+	const { ENGINES: runtimeEngines } = await import("./src/search/constants.mjs");
+	const contractParamNames = Object.keys(contract.TOOL_PARAMS);
+	const mcpSchema = contract.renderMcpSchema();
+	if (
+		JSON.stringify(Object.keys(mcpSchema.properties)) ===
+		JSON.stringify(contractParamNames)
+	) {
+		passMsg("contract: MCP schema matches TOOL_PARAMS");
+	} else {
+		failMsg(
+			`contract: MCP schema props ${JSON.stringify(Object.keys(mcpSchema.properties))} != TOOL_PARAMS ${JSON.stringify(contractParamNames)}`,
+		);
+	}
+	if (mcpSchema.required?.join(",") === "query") {
+		passMsg("contract: required=[query]");
+	} else {
+		failMsg(`contract: required=${JSON.stringify(mcpSchema.required)}`);
+	}
+	// Every canonical engine must exist in the runtime registry and in the
+	// contract's enum; every alias must map to a script the CLI can run.
+	for (const e of contract.CANONICAL_ENGINES) {
+		if (runtimeEngines[e]) passMsg(`contract: engine ${e} exists in registry`);
+		else failMsg(`contract: engine ${e} missing from runtime registry`);
+	}
+	for (const [canonical, alias] of Object.entries(contract.CLI_ENGINE_ALIASES)) {
+		if (runtimeEngines[alias] === runtimeEngines[canonical]) {
+			passMsg(`contract: alias ${alias} -> ${canonical}`);
+		} else {
+			failMsg(`contract: alias ${alias} does not map like ${canonical}`);
+		}
+	}
+	// CLI-only flags must carry their real spelling (the CLI parses these).
+	for (const [name, p] of Object.entries(contract.CLI_ONLY_PARAMS)) {
+		if (p.flag?.startsWith("--")) passMsg(`contract: cli-only ${name} flag well-formed`);
+		else failMsg(`contract: cli-only ${name} has malformed flag ${JSON.stringify(p.flag)}`);
+	}
+
 	subsection("Headless → visible auto-retry detection");
 	// The auto-retry in bin/search.mjs uses this shared helper to decide
 	// whether to switch from headless to visible Chrome and retry.

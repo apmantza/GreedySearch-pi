@@ -3,6 +3,12 @@
  */
 
 import { Type } from "@sinclair/typebox";
+import {
+	renderToolSchema,
+	TOOL_DESCRIPTION,
+	TOOL_NAME,
+	TOOL_PROMPT_SNIPPET,
+} from "../tool-contract.mjs";
 
 type ExtensionAPI = {
 	registerTool(tool: Record<string, unknown>): void;
@@ -28,6 +34,7 @@ type GreedySearchParams = {
 	breadth?: number;
 	iterations?: number;
 	maxSources?: number;
+	locale?: string;
 	fullAnswer?: boolean;
 	visible?: boolean;
 };
@@ -73,73 +80,11 @@ class Text {
 
 export function registerGreedySearchTool(pi: ExtensionAPI, baseDir: string) {
 	pi.registerTool({
-		name: "greedy_search",
+		name: TOOL_NAME,
 		label: "Greedy Search",
-		description:
-			"WEB/RESEARCH SEARCH ONLY — searches live web via Perplexity, Google AI, ChatGPT, and Gemini, plus opt-in research through Semantic Scholar. " +
-			"Research mode reuses the configured ~/.pi/greedyconfig engines for child searches and Gemini for planning/final synthesis. " +
-			"Research mode is the centerpiece: it plans follow-up actions, fetches sources, audits citations, " +
-			"and writes a structured research bundle on disk. Scale-aware: simple queries auto-classify and use a fast single-pass path. " +
-			"Use for: library docs, recent framework changes, error messages, best practices, current events. " +
-			"Reports streaming progress as each engine completes.",
-		promptSnippet: "Multi-engine AI web search with streaming progress",
-		parameters: Type.Object({
-			query: Type.String({ description: "The search query" }),
-			engine: Type.Optional(
-				Type.String({
-					description:
-						'Engine to use: "all" (default), "perplexity", "google", "chatgpt", "gemini", "gem". Research engines: "semantic-scholar" (alias "s2"). "all" fans out to the configured engines and fetches top sources. Customize via ~/.pi/greedyconfig.',
-					default: "all",
-				}),
-			),
-			synthesize: Type.Optional(
-				Type.Boolean({
-					description:
-						'Only for engine="all": synthesize the multi-engine results and fetched sources. Default: false.',
-					default: false,
-				}),
-			),
-			depth: Type.Optional(
-				Type.String({
-					description:
-						'Use depth="research" for the iterative research workflow (plans follow-up actions, fetches/dedupes sources, extracts learnings, writes a cited bundle). Research child searches use ~/.pi/greedyconfig engines; Gemini handles planning and final synthesis. Legacy "fast"/"standard"/"deep" values were removed — use synthesize: true for a synthesis pass.',
-				}),
-			),
-			breadth: Type.Optional(
-				Type.Number({
-					description:
-						'Only for depth="research": number of parallel research directions per round, 1-5 (default: 3).',
-					default: 3,
-				}),
-			),
-			iterations: Type.Optional(
-				Type.Number({
-					description:
-						'Only for depth="research": number of iterative research rounds, 1-3 (default: 2).',
-					default: 2,
-				}),
-			),
-			maxSources: Type.Optional(
-				Type.Number({
-					description:
-						'Only for depth="research": maximum fetched sources for the final report, 3-12.',
-				}),
-			),
-			fullAnswer: Type.Optional(
-				Type.Boolean({
-					description:
-						"When true, returns the complete answer instead of a truncated preview (default: false, answers are shortened to ~300 chars to save tokens).",
-					default: false,
-				}),
-			),
-			visible: Type.Optional(
-				Type.Boolean({
-					description:
-						"Set to true to use visible Chrome for this search (headless is the default; visible also helps when an engine needs a login/captcha solved interactively). Set GREEDY_SEARCH_VISIBLE=1 to force visible mode globally.",
-					default: false,
-				}),
-			),
-		}),
+		description: TOOL_DESCRIPTION,
+		promptSnippet: TOOL_PROMPT_SNIPPET,
+		parameters: renderToolSchema(Type),
 		execute: async (
 			_toolCallId: string,
 			params: GreedySearchParams,
@@ -171,6 +116,10 @@ export function registerGreedySearchTool(pi: ExtensionAPI, baseDir: string) {
 				if (typeof params.maxSources === "number")
 					flags.push("--max-sources", String(params.maxSources));
 			} else if (synthesize) flags.push("--synthesize");
+			if (typeof params.locale === "string" && params.locale)
+				flags.push("--locale", params.locale);
+			if (typeof params.locale === "string" && params.locale)
+				flags.push("--locale", params.locale);
 
 			const onProgress = makeProgressTracker(
 				effectiveEngine === "all" ? ALL_ENGINES : [effectiveEngine],

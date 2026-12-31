@@ -20,6 +20,7 @@
 //   node search.mjs all "how does TCP congestion control work"
 
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { ENGINES_TEXT_CLI, renderCliHelp } from "../src/tool-contract.mjs";
 // Config file for user defaults
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -116,31 +117,9 @@ async function main() {
 			`${[
 				'Usage: node search.mjs <engine> "<query>"',
 				"",
-				"Engines: all, perplexity (p), google (g), chatgpt (gpt), gemini (gem), semantic-scholar (s2)",
+				`Engines: ${ENGINES_TEXT_CLI}`,
 				"",
-				"Flags:",
-				"  --synthesize        For engine=all: synthesize fetched sources",
-				"  --synthesizer <engine>  Synthesis engine (default from ~/.pi/greedyconfig)",
-				"  --fast              Legacy quick mode: no source fetching or synthesis",
-				"  --depth <mode>      Legacy: fast|standard|deep aliases, or research",
-				"  --deep-research     Deprecated alias for --research",
-				"  --research          Iterative query/learnings loop (alias: --depth research)",
-				"  --breadth <n>       Research mode query breadth, 1-5 (default: 3)",
-				"  --iterations <n>    Research mode rounds, 1-3 (default: 2)",
-				"  --max-sources <n>   Research mode fetched source cap, 3-12",
-				"  --research-out-dir <dir>  Write research bundle to a specific directory",
-				"  --no-research-bundle     Disable the default .pi/greedysearch-research bundle",
-				"  --fetch-top-source  Fetch content from top source",
-				"  --inline            Output JSON to stdout (for piping)",
-				"  --locale <lang>     Force results language (en, de, fr, etc.)",
-				"  --visible           Always use visible Chrome for this search",
-				"  --always-visible    Alias for --visible",
-				"  --stdin              Read query from stdin (avoids command-line leakage)",
-				"",
-				"Environment:",
-				"  GREEDY_SEARCH_VISIBLE         Set to 1 to show Chrome window (disables headless)",
-				"  GREEDY_SEARCH_ALWAYS_VISIBLE  Set to 1 to force visible mode for all runs",
-				"  GREEDY_SEARCH_LOCALE          Default locale (default: en)",
+				renderCliHelp(),
 				"",
 				"Examples:",
 				'  node search.mjs all "Node.js streams"              # Grounded: engines + fetched sources',
