@@ -5,6 +5,13 @@ on:
     branches: [master]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  # Harden PATH so arbitrary writable directories can't shadow known tools.
+  PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -73,6 +80,37 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
+
+      - name: Install dependencies
+        if: steps.meta.outputs.needs_npm_publish == 'true'
+        run: npm ci --no-audit --no-fund
+
+      - name: Lockfile in sync with package.json
+        if: steps.meta.outputs.needs_npm_publish == 'true'
+        run: npm run check:lockfile
+
+      - name: Run unit tests
+        if: steps.meta.outputs.needs_npm_publish == 'true'
+        run: npm run test:unit
+
+      # Smoke-load the shipped entry the same way the pi runtime does (jiti).
+      # pi-coding-agent is a peer dependency that only exists inside the pi
+      # runtime, so its absence here is expected; anything else that fails to
+      # resolve (ERR_MODULE_NOT_FOUND / Cannot find module) is a broken
+      # package and must block the release.
+      - name: Smoke-load extension via jiti
+        if: steps.meta.outputs.needs_npm_publish == 'true'
+        shell: bash
+        run: |
+          npx -y jiti@2.7.0 ./index.ts 2>&1 | tee /tmp/load-output.txt || true
+          if grep -qE "ERR_MODULE_NOT_FOUND|Cannot find module" \
+               /tmp/load-output.txt \
+             && ! grep -q "pi-coding-agent" /tmp/load-output.txt; then
+            echo "FAILED: missing module dependency in extension entry"
+            cat /tmp/load-output.txt
+            exit 1
+          fi
+          echo "Extension entry loads OK"
 
       - name: Verify all files listed in package.json are in the tarball
         if: steps.meta.outputs.needs_npm_publish == 'true'
