@@ -4,7 +4,7 @@
 
 # GreedySearch for Pi
 
-GreedySearch registers the `greedy_search` tool for Pi: headless-first,
+GreedySearch registers the `greedysearch` tool for Pi: headless-first,
 no-API-key AI/web search through a dedicated Chrome profile.
 
 ## What It Does
@@ -30,10 +30,10 @@ pi install git:github.com/apmantza/GreedySearch-pi
 ## Quick Usage
 
 ```js
-greedy_search({ query: "React 19 changes" });
-greedy_search({ query: "React 19 changes", synthesize: true });
-greedy_search({ query: "Prisma vs Drizzle", engine: "perplexity" });
-greedy_search({
+greedysearch({ query: "React 19 changes" });
+greedysearch({ query: "React 19 changes", synthesize: true });
+greedysearch({ query: "Prisma vs Drizzle", engine: "perplexity" });
+greedysearch({
   query: "Evaluate browser automation options for AI agents",
   depth: "research",
   breadth: 3,
@@ -46,7 +46,7 @@ Headless is the default. Use `visible: true` only when you need to establish a
 session, solve a challenge, or inspect the browser:
 
 ```js
-greedy_search({ query: "Visible setup", engine: "perplexity", visible: true });
+greedysearch({ query: "Visible setup", engine: "perplexity", visible: true });
 ```
 
 ## MCP server
@@ -55,7 +55,7 @@ GreedySearch also ships a dependency-free MCP stdio server (`bin/mcp.mjs`)
 so Claude Code — or any MCP client — can call it directly, outside of Pi.
 It exposes two tools:
 
-- `greedy_search` — same parameters as the Pi `greedy_search` tool
+- `greedysearch` — same parameters as the Pi `greedysearch` tool
   (`query`, `engine`, `synthesize`, `synthesizer`, `depth`, `breadth`,
   `iterations`, `maxSources`, `researchOutDir`, `writeResearchBundle`,
   `fullAnswer`, `locale`, `visible`). Spawns `bin/search.mjs` under the
@@ -90,7 +90,7 @@ npm run mcp
   "id": 1,
   "method": "tools/call",
   "params": {
-    "name": "greedy_search",
+    "name": "greedysearch",
     "arguments": { "query": "React 19 changes", "engine": "perplexity" }
   }
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // bin/mcp.mjs — dependency-free MCP stdio server exposing GreedySearch as
-// MCP tools (greedy_search, greedy_fetch) for Claude Code and any other
+// MCP tools (greedysearch, greedy_fetch) for Claude Code and any other
 // MCP client.
 //
 // Hand-rolled JSON-RPC 2.0 over newline-delimited stdin/stdout. No SDK —
@@ -83,7 +83,7 @@ const TOOLS = [
 	},
 ];
 
-// ── greedy_search implementation ───────────────────────────────────────
+// ── greedysearch implementation ───────────────────────────────────────
 // Mirrors src/tools/shared.ts runSearch(): spawn bin/search.mjs with the
 // same flags/env contract, feed the query over stdin, parse the JSON
 // result from stdout.
@@ -148,7 +148,7 @@ function runSearch(query, args) {
 			settled = true;
 			if (process.platform === "win32") proc.kill();
 			else proc.kill("SIGTERM");
-			reject(new Error(`greedy_search timed out after ${timeoutMs}ms`));
+			reject(new Error(`greedysearch timed out after ${timeoutMs}ms`));
 		}, timeoutMs);
 		timer.unref();
 
@@ -338,7 +338,7 @@ async function handleRequest(msg) {
 			const toolArgs = params?.arguments ?? {};
 			try {
 				let result;
-				if (name === "greedy_search") result = await callGreedySearch(toolArgs);
+				if (name === "greedysearch") result = await callGreedySearch(toolArgs);
 				else if (name === "greedy_fetch") result = await callGreedyFetch(toolArgs);
 				else {
 					sendError(id, -32602, `Unknown tool: ${name}`);

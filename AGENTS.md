@@ -2,7 +2,7 @@
 
 Engineering principles: this project follows the project-neutral rules in https://github.com/apmantza/engineering-principles (PRINCIPLES.md); every agent harness on this machine carries a verbatim copy in its global instruction file. Read them first; this file adds only what is specific to this repository and wins on conflict.
 
-GreedySearch-pi is a Pi package/extension that registers the `greedy_search` tool. It automates a dedicated Chrome instance on port `9222` and queries AI/search engines through browser automation (Perplexity, Google AI, ChatGPT, Gemini, and opt-in research engines).
+GreedySearch-pi is a Pi package/extension that registers the `greedysearch` tool. It automates a dedicated Chrome instance on port `9222` and queries AI/search engines through browser automation (Perplexity, Google AI, ChatGPT, Gemini, and opt-in research engines).
 
 ## Design goals
 
@@ -22,7 +22,7 @@ Before changing behavior or using the tool, read the focused docs under `docs/`:
 - `docs/development.md` — checks and extractor guidance
 - `docs/releases.md` — changelog/release workflow
 
-There is intentionally no Pi skill file; the package exposes only the `greedy_search` tool and keeps agent-facing documentation in `README.md`, `docs/`, and this guide.
+There is intentionally no Pi skill file; the package exposes only the `greedysearch` tool and keeps agent-facing documentation in `README.md`, `docs/`, and this guide.
 
 ## Pi extension/runtime context
 
@@ -73,8 +73,8 @@ Inside Pi, user-facing commands are registered:
 Headless is the default. Visible mode can be forced per call:
 
 ```js
-greedy_search({ query: "test", engine: "perplexity", visible: true });
-greedy_search({ query: "test", engine: "perplexity" });  // headless by default
+greedysearch({ query: "test", engine: "perplexity", visible: true });
+greedysearch({ query: "test", engine: "perplexity" });  // headless by default
 ```
 
 CLI equivalents:
@@ -98,7 +98,7 @@ Research mode lives in `src/search/research.mjs` and is orchestrated from `bin/s
 Usage:
 
 ```js
-greedy_search({ query: "topic", depth: "research", breadth: 3, iterations: 2, maxSources: 8 });
+greedysearch({ query: "topic", depth: "research", breadth: 3, iterations: 2, maxSources: 8 });
 ```
 
 ```bash
@@ -298,7 +298,7 @@ You can also trigger the release workflow manually via the GitHub Actions UI (`w
 
 - **Patch** (`X.Y.Z`): bug fixes, internal refactors, CI changes, dependency updates. The release workflow uses curated notes extracted from `CHANGELOG.md`.
 - **Minor** (`X.Y.0`): new features, new extractors, new research engines, new tool parameters. CHANGELOG entries should be detailed.
-- **Major** (`X.0.0`): breaking changes to the `greedy_search` tool API, major extractor rewrites, or any change that requires user action to upgrade. CHANGELOG entries should call out migration steps explicitly.
+- **Major** (`X.0.0`): breaking changes to the `greedysearch` tool API, major extractor rewrites, or any change that requires user action to upgrade. CHANGELOG entries should call out migration steps explicitly.
 
 The current version is in `package.json`. The release workflow prints it in the `prepare` job's logs.
 
@@ -308,7 +308,7 @@ The current version is in `package.json`. The release workflow prints it in the 
 - Do not remove `--stdin` query handling; it prevents query leakage in process lists.
 - Do not assume normal `node import('./index.ts')` represents Pi runtime; Pi uses jiti.
 - Do not add Google to visible recovery unless explicitly requested.
-- Do not reintroduce stale `coding_task` / `deep_research` tool docs; those were folded into `greedy_search`.
+- Do not reintroduce stale `coding_task` / `deep_research` tool docs; those were folded into `greedysearch`.
 
 ## Creating a new extractor
 

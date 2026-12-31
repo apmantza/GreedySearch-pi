@@ -3,7 +3,7 @@
 Set `depth: "research"` to run GreedySearch's iterative research workflow.
 
 ```js
-greedy_search({
+greedysearch({
   query: "Evaluate browser automation options for AI agents",
   depth: "research",
   breadth: 3,

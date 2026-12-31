@@ -1,5 +1,5 @@
 /**
- * greedy_search tool handler — multi-engine AI web search
+ * greedysearch tool handler — multi-engine AI web search
  */
 
 import { Type } from "@sinclair/typebox";
@@ -157,7 +157,7 @@ export function registerGreedySearchTool(pi: ExtensionAPI, baseDir: string) {
 					? theme.fg("dim", ` (${args.engine})`)
 					: "";
 			return new Text(
-				`${theme.fg("toolTitle", theme.bold("greedy_search"))} "${theme.fg("accent", qDisplay)}"${engineDisplay}`,
+				`${theme.fg("toolTitle", theme.bold(TOOL_NAME))} "${theme.fg("accent", qDisplay)}"${engineDisplay}`,
 				0,
 				0,
 			);

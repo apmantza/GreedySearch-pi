@@ -1,4 +1,4 @@
-// src/tool-contract.mjs — single source of truth for the greedy_search tool
+// src/tool-contract.mjs — single source of truth for the greedysearch tool
 // contract, shared by all three surfaces:
 //
 //   * pi tool (src/tools/greedy-search-handler.ts) — renders TypeBox schemas
@@ -10,7 +10,7 @@
 
 import { ENGINES } from "./search/constants.mjs";
 
-export const TOOL_NAME = "greedy_search";
+export const TOOL_NAME = "greedysearch";
 
 export const TOOL_DESCRIPTION =
 	'Searches the live web via Perplexity, Google AI, ChatGPT, and Gemini (no API keys), with opt-in Semantic Scholar. engine="all" fans out to the configured engines and fetches top sources; synthesize adds a synthesis pass; depth="research" runs an iterative, cited research bundle. Reports streaming progress as each engine completes.';

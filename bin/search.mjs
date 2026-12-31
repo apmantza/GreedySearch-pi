@@ -582,7 +582,7 @@ async function main() {
 									"Visible Chrome is open with the engine page loaded. Solve the Turnstile checkbox or other challenge in the visible window to store cookies. Cookies persist for future runs.",
 							};
 							process.stderr.write(
-								`[greedysearch] 🔓 ${stillStillBlocked.join(", ")} still blocked — keeping visible Chrome open. Solve the challenge in the window to store cookies, then rerun.\n`,
+								`[greedysearch] 🔓 ${stillStillBlocked.join(", ")} still blocked — keeping visible Chrome open (NOT minimized — it needs your interaction). Solve the challenge in the window to store cookies, then rerun.\n`,
 							);
 							// Visible Chrome stays open so the user can interact with any
 							// Turnstile/Cloudflare challenge. Once solved, cookies are stored
@@ -590,13 +590,14 @@ async function main() {
 						}
 					}
 				} finally {
-					if (keepVisibleForHuman) {
-						// User must interact — keep visible Chrome open but out of the way
-						minimizeChrome().catch(() => {});
-					} else {
-						// Switch back to headless for synthesis + source fetch.
-						// killHeadlessChrome() sends Browser.close first so Chrome flushes
-						// its cookie database before the force-kill — cookies are preserved.
+					// keepVisibleForHuman → leave the visible window in the foreground:
+					// the envelope says "Visible Chrome is open" and the user must solve
+					// a challenge in it, so minimizing it (the old behavior) hid the very
+					// thing the message asked them to interact with. Otherwise switch
+					// back to headless for synthesis + source fetch.
+					// killHeadlessChrome() sends Browser.close first so Chrome flushes
+					// its cookie database before the force-kill — cookies are preserved.
+					if (!keepVisibleForHuman) {
 						await closeTabs(retryTabs);
 						process.stderr.write(
 							"[greedysearch] Switching back to headless Chrome...\n",
@@ -865,10 +866,10 @@ async function main() {
 					await killHeadlessChrome();
 					delete process.env.GREEDY_SEARCH_VISIBLE;
 					process.env.GREEDY_SEARCH_HEADLESS = "1";
-				} else {
-					// Minimize the visible window so it's out of the way
-					minimizeChrome().catch(() => {});
 				}
+				// keepVisibleForHuman → leave the visible window in the foreground
+				// (see the all-mode path: minimizing hid the challenge the user was
+				// asked to solve).
 			}
 		}
 
@@ -889,7 +890,9 @@ function pickTopSource(out) {
 
 /**
  * Minimize Chrome window via CDP after search completes.
- * Called at the end of search to keep window minimized.
+ * Called at the end of search to keep the window minimized in the normal
+ * (no-human-needed) path. Deliberately NOT called on the needs-human path —
+ * there the user must interact with the window, so it stays foregrounded.
  * Skipped in headless mode (no window to minimize).
  */
 async function minimizeChrome() {

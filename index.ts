@@ -1,7 +1,7 @@
 /**
  * GreedySearch Pi Extension
  *
- * Adds `greedy_search` tool to Pi.
+ * Adds `greedysearch` tool to Pi.
  * Use depth: "deep" for deep research (source fetching + synthesis + confidence).
  *
  * Reports streaming progress as each engine completes.
@@ -31,7 +31,7 @@ export default function greedySearchExtension(pi: ExtensionAPI) {
 		}
 	});
 
-	// ─── greedy_search ────────────────────────────────────────────────────────
+	// ─── greedysearch ────────────────────────────────────────────────────────
 	registerGreedySearchTool(pi, __dir);
 
 	// ─── GreedySearch Chrome commands ─────────────────────────────────────────

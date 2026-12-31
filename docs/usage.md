@@ -1,14 +1,14 @@
 # Usage Guide
 
-GreedySearch registers one Pi tool: `greedy_search`.
+GreedySearch registers one Pi tool: `greedysearch`.
 
 ## Common Calls
 
 ```js
-greedy_search({ query: "React 19 changes" });
-greedy_search({ query: "React 19 changes", synthesize: true });
-greedy_search({ query: "Prisma vs Drizzle", engine: "perplexity" });
-greedy_search({ query: "What is Redis?", depth: "research", maxSources: 5 });
+greedysearch({ query: "React 19 changes" });
+greedysearch({ query: "React 19 changes", synthesize: true });
+greedysearch({ query: "Prisma vs Drizzle", engine: "perplexity" });
+greedysearch({ query: "What is Redis?", depth: "research", maxSources: 5 });
 ```
 
 ## Parameters
