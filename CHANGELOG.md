@@ -36,6 +36,8 @@
 
 ### Fixed
 
+- **Research without a report says so** (`src/search-bin.mjs`, `src/search/research/report.mjs`, `src/search/simple-research.mjs`) — when Gemini failed through a whole run, the tool still said `ok` and gave "no structured learnings were extracted" as the answer. It now fails with the reason in `error`, and keeps the sources it found. If the rounds learned something, that is still the answer.
+
 - **A research search that takes too long stops its engines** (`src/utils/child.mjs`, `src/search/child-search.mjs`) — on Linux and macOS its extractors outlived it and kept driving Chrome into the next round. Both research modes now run their searches through one module; each had its own copy.
 
 - **Failures say why, and other result bugs** — when no engine answered, MCP and the Pi Roam card gave "No results returned." instead of the reason, and Pi marked a failed engine as done. MCP linked every merged source to `undefined` (`bin/mcp.mjs`). Simple research produced blank key claims, and a research report with one oddly typed field from the model is now put right (`src/search/simple-research.mjs`, `src/search/synthesis.mjs` `reportFields()`). Pi Roam uses the machine's default language unless a workspace sets one, where it always asked for `en`.

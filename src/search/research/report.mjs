@@ -155,14 +155,15 @@ export function buildSynthesisFromEvidencePrompt(
 
 /**
  * Have Gemini write the final report from the rounds or, if that gives no
- * claims, straight from the evidence. If both fail, the learnings are the answer.
+ * claims, straight from the evidence. If both fail, the learnings are the answer;
+ * without any, the answer is empty and the search counts as failed.
  */
 export async function writeReport(state) {
 	const { query, rounds, learnings, sources, questions, evidence } = state;
 	let synthesis = {
 		answer: learnings.length
 			? learnings.map((learning) => `- ${learning}`).join("\n")
-			: "Research completed, but no structured learnings were extracted.",
+			: "",
 		agreement: { level: "mixed", summary: "Research synthesis fallback." },
 		differences: [],
 		caveats: [],

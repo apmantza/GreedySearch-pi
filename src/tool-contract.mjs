@@ -55,7 +55,8 @@ export const OUTPUT_SCHEMA = open(
 	{
 		ok: {
 			type: "boolean",
-			description: "Whether any engine answered; if false, see error",
+			description:
+				"Whether there is an answer (with research, a report); if false, see error",
 		},
 		error: open({ code: TEXT, message: TEXT, retryable: { type: "boolean" } }, [
 			"code",
