@@ -12,9 +12,9 @@
 //   node test.mjs synth          # synthesis config smoke (gemini + chatgpt)
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 
@@ -147,6 +147,59 @@ if (["", "all", "unit", "quick", "smoke", "synth"].includes(mode)) {
 		);
 		const report = { answer: "x", agreement: { level: "high", summary: "s" } };
 		same("a well-formed report is kept", reportFields(report), report);
+	}
+
+	subsection("Cancelling a search stops its engines and leaves Chrome up");
+	{
+		// Recurrence: on Windows only the CLI was ended, and its extractors kept
+		// driving Chrome into the next search. The real runner, with a CLI that
+		// starts processes as the real one does: an extractor of its own, and
+		// Chrome through a launcher that ends.
+		const root = join(resultsDir, "cancel");
+		cpSync(join(__dir, "src"), join(root, "src"), { recursive: true });
+		mkdirSync(join(root, "bin"));
+		writeFileSync(
+			join(root, "bin", "search.mjs"),
+			`import { spawn, spawnSync } from "node:child_process";
+const idle = "setTimeout(() => {}, 60000)";
+const launcher = \`const p = require("child_process").spawn(process.execPath, ["-e", "\${idle}"], { detached: true, stdio: "ignore" }); p.unref(); console.log(p.pid);\`;
+const chrome = Number(spawnSync(process.execPath, ["-e", launcher], { encoding: "utf8" }).stdout);
+const extractor = spawn(process.execPath, ["-e", idle], { stdio: "pipe" }).pid;
+console.error(JSON.stringify({ chrome, extractor }));
+setTimeout(() => {}, 60000);
+`,
+		);
+		const { runSearch } = await import(
+			pathToFileURL(join(root, "src", "search-bin.mjs"))
+		);
+		const alive = (pid) => {
+			try {
+				return process.kill(pid, 0);
+			} catch {
+				return false;
+			}
+		};
+		const cancel = new AbortController();
+		let pids = {};
+		const result = await runSearch(
+			{ query: "q" },
+			{
+				signal: cancel.signal,
+				onLine: (line) => {
+					if (!line.startsWith("{")) return;
+					pids = JSON.parse(line);
+					cancel.abort();
+				},
+			},
+		);
+		const deadline = Date.now() + 5000;
+		while (alive(pids.extractor) && Date.now() < deadline)
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		const check = (ok, label) => (ok ? passMsg(label) : failMsg(label));
+		check(result.error?.code === "aborted", "cancel: the search says it was aborted");
+		check(pids.extractor > 0 && !alive(pids.extractor), "cancel: the engine's process is gone");
+		check(pids.chrome > 0 && alive(pids.chrome), "cancel: Chrome is still up");
+		for (const pid of Object.values(pids)) if (alive(pid)) process.kill(pid);
 	}
 
 	subsection("Tool contract parity — one layer feeds tool/MCP/CLI");
