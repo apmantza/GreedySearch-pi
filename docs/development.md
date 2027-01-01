@@ -33,6 +33,17 @@ console.log('jiti ok', typeof mod.default);
 NODE
 ```
 
+## Pi Roam Plugin Checks
+
+`roam/` is checked as it ships: packed, unpacked beside a real Pi Roam, then run through its plugin check, type-check and tests. CI runs this too. It needs Node 26.15.1+ and Chrome.
+
+```bash
+npm run test:pi-roam
+npm run test:pi-roam -- --live   # plus one real Google search; needs port 9222 free
+```
+
+`roam/test/search.test.ts` runs the search tool against `stub-search.mjs`, a stand-in for `bin/search.mjs`.
+
 ## Useful Headless Smoke Checks
 
 ```bash

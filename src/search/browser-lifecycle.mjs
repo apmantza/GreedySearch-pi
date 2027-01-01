@@ -152,10 +152,11 @@ export function verifyBrowserProcess(pid, tempDir, debugPort = GREEDY_PORT) {
 
 /**
  * Find the PID of the process listening on a port via OS tools.
+ * Only the listener: its clients, this process among them, must never be taken for Chrome.
  * @param {number} port
  * @returns {number|null}
  */
-function getPortPid(port = GREEDY_PORT) {
+export function getPortPid(port = GREEDY_PORT) {
 	try {
 		if (platform() === "win32") {
 			const out = execSync(`${resolveSystemCmd("netstat")} -ano -p TCP 2>nul`, {
@@ -169,7 +170,7 @@ function getPortPid(port = GREEDY_PORT) {
 			return m ? Number.parseInt(m[1], 10) : null;
 		}
 		const out = execSync(
-			`${resolveSystemCmd("lsof")} -i :${port} -t 2>/dev/null || ${resolveSystemCmd("ss")} -tlnp 2>/dev/null | ${resolveSystemCmd("grep")} :${port} | ${resolveSystemCmd("grep")} -oP 'pid=\\K\\d+'`,
+			`${resolveSystemCmd("lsof")} -iTCP:${port} -sTCP:LISTEN -t 2>/dev/null || ${resolveSystemCmd("ss")} -tlnp 2>/dev/null | ${resolveSystemCmd("grep")} :${port} | ${resolveSystemCmd("grep")} -oP 'pid=\\K\\d+'`,
 			{ encoding: "utf8" },
 		).trim();
 		return out ? Number.parseInt(out.split("\n")[0], 10) : null;

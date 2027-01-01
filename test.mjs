@@ -396,9 +396,37 @@ if (["", "all", "unit", "quick", "smoke", "synth"].includes(mode)) {
 	const { detectHeadlessFromChromeCommandLine, isChromeHeadless } = await import(
 		"./src/search/chrome.mjs"
 	);
-	const { commandLineMatchesGreedyChrome } = await import(
+	const { commandLineMatchesGreedyChrome, getPortPid } = await import(
 		"./src/search/browser-lifecycle.mjs"
 	);
+
+	// Recurrence: lsof also lists a port's clients, lowest pid first. An `all` search that had just launched
+	// Chrome was taken for a ghost process on the port by its own extractor, and killed.
+	{
+		const { spawn } = await import("node:child_process");
+		const { connect } = await import("node:net");
+		const listener = spawn(
+			process.execPath,
+			[
+				"-e",
+				'const s = require("net").createServer().listen(0, "127.0.0.1", () => console.log(s.address().port))',
+			],
+			{ stdio: ["ignore", "pipe", "inherit"] },
+		);
+		const port = Number(await new Promise((r) => listener.stdout.once("data", r)));
+		const client = connect(port, "127.0.0.1");
+		await new Promise((r) => client.once("connect", r));
+		const found = getPortPid(port);
+		client.destroy();
+		listener.kill();
+		if (found === listener.pid) {
+			passMsg("port lookup: finds the listener, not a client of the port");
+		} else {
+			failMsg(
+				`port lookup: expected listener ${listener.pid}, got ${found} (this client is ${process.pid})`,
+			);
+		}
+	}
 
 	const visibleCmd =
 		'"C:/Program Files/Google/Chrome/Application/chrome.exe" --remote-debugging-port=9222 --user-data-dir=C:\\Users\\me\\AppData\\Local\\Temp\\greedysearch-chrome-profile about:blank';

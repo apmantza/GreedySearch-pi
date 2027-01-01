@@ -37,6 +37,7 @@ import {
 	touchActivity as touchActivityBL,
 	acquireLaunchLock,
 	cleanupStaleSessions,
+	getPortPid,
 	registerClient,
 } from "./browser-lifecycle.mjs";
 
@@ -136,33 +137,6 @@ function getProcessCommandLine(pid) {
 			{ encoding: "utf8", timeout: 5000 },
 		);
 		return output.trim() || null;
-	} catch {
-		return null;
-	}
-}
-
-/**
- * Find the PID of the process listening on GREEDY_PORT via OS tools.
- * Falls back to the PID file if netstat/lsof isn't available.
- */
-function getPortPid() {
-	try {
-		if (platform() === "win32") {
-			const out = execSync(`${resolveSystemCmd("netstat")} -ano -p TCP 2>nul`, {
-				encoding: "utf8",
-			});
-			const re = new RegExp(
-				String.raw`TCP\s+\S+:${GREEDY_PORT}\s+\S+:0\s+LISTENING\s+(\d+)`,
-				"i",
-			);
-			const m = out.match(re);
-			return m ? Number.parseInt(m[1], 10) : null;
-		}
-		const out = execSync(
-			`${resolveSystemCmd("lsof")} -i :${GREEDY_PORT} -t 2>/dev/null || ${resolveSystemCmd("ss")} -tlnp 2>/dev/null | ${resolveSystemCmd("grep")} :${GREEDY_PORT} | ${resolveSystemCmd("grep")} -oP 'pid=\\K\\d+'`,
-			{ encoding: "utf8" },
-		).trim();
-		return out ? Number.parseInt(out.split("\n")[0], 10) : null;
 	} catch {
 		return null;
 	}

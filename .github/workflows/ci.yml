@@ -79,6 +79,15 @@ jobs:
               .concat(pi.extensions || [])
               .concat(pkg.files || []);
             for (const entry of entries) {
+              // A leading ! in files leaves something out of the tarball.
+              if (entry.startsWith('!')) {
+                if (fs.existsSync(path.join(pkgDir, entry.slice(1)))) {
+                  console.error('ERROR: excluded entry is in tarball: ' + entry);
+                  process.exit(1);
+                }
+                console.log('OK: left out -> ' + entry);
+                continue;
+              }
               const full = path.join(pkgDir, entry);
               if (entry.endsWith('/')) {
                 if (!fs.existsSync(full) || !fs.readdirSync(full).length) {
@@ -126,3 +135,26 @@ jobs:
             exit 1
           fi
           echo "Extension import check passed"
+
+  # The Pi Roam plugin as it ships: packed, unpacked beside a real Pi Roam, then checked, type-checked and
+  # tested there. Its own job because Pi Roam needs Node 26.
+  pi-roam-plugin:
+    name: Pi Roam plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          # Pi Roam refuses anything older.
+          node-version: "26.15.1"
+
+      - name: Check and test the packed plugin in Pi Roam
+        run: npm run test:pi-roam
+
+      - name: Check the plugin manifest
+        run: npm run test:pi-roam:manifest

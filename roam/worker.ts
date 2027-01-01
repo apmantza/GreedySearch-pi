@@ -1,11 +1,14 @@
 // The Greedy Search tool in a session: runs the bundled CLI and returns typed JSON.
 
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import {
 	agentKind,
 	agentTool,
 	bool,
 	type Context,
+	contribute,
 	defineFacet,
 	described,
 	forbidden,
@@ -22,7 +25,7 @@ import {
 	Workspace,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { chord } from "@earendil-works/pi-roam/v1/worker";
+import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import {
 	againAll,
 	againWhen,
@@ -51,12 +54,14 @@ import {
 	SearchKind,
 	SWITCHES,
 } from "./contract.ts";
+import { oneAtATime } from "./one-at-a-time.ts";
+import { greedySearchPlugin } from "./plugin.ts";
 
 type Held = HeldThing<typeof SearchKind>;
 
 const MAX_TEXT = 50_000;
 const MAX_SUBJECT = 300;
-const DEFAULT_TIMEOUT_MS = 6 * 60 * 1000;
+const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
 
 const ENGINE = oneOf("all", "perplexity", "google", "chatgpt", "gemini", "semantic-scholar");
 const DEPTH = oneOf("research");
@@ -82,12 +87,10 @@ const APPLIES: Readonly<Record<GivenAnswer, Static<typeof Applies>>> = {
 };
 const THING_FROM = `\`thing\` from ${agentTool(Workspace.name, "things")}({ kind: "${agentKind(SearchKind.name)}" }) or a make's answer`;
 
-let searchQueue: Promise<void> = Promise.resolve();
-
-function enqueue<T>(work: () => Promise<T>): Promise<T> {
-	const run = searchQueue.then(work, work);
-	searchQueue = run.then(() => undefined, () => undefined);
-	return run;
+/** How long one search may run, as in the Pi tool. Waiting for its turn is not counted. */
+function timeoutMs(): number {
+	const set = Number.parseInt(process.env.GREEDY_SEARCH_TIMEOUT_MS ?? "", 10);
+	return set > 0 ? set : DEFAULT_TIMEOUT_MS;
 }
 
 function asText(value: unknown): string {
@@ -127,7 +130,8 @@ function errorObject(message: string, code = "search_failed", retryable = true):
 	return { ok: false, error: { code, message, retryable } };
 }
 
-async function runGreedySearch(args: SearchArgs, options: Options, context: Context): Promise<JsonObject> {
+/** Runs the CLI in `dir`: it writes its sources and research bundles under its working folder. */
+async function runGreedySearch(args: SearchArgs, options: Options, dir: string, context: Context): Promise<JsonObject> {
 	const engine = (args.engine ?? "all").trim() || "all";
 	const visible = args.visible ?? options.visible;
 	const locale = (args.locale ?? options.locale ?? "en").trim() || "en";
@@ -147,71 +151,86 @@ async function runGreedySearch(args: SearchArgs, options: Options, context: Cont
 		env.GREEDY_SEARCH_ALWAYS_VISIBLE = "1";
 	}
 
-	return enqueue(
-		() =>
-			new Promise<JsonObject>((resolve) => {
-				const proc = spawn(process.execPath, [SEARCH_BIN, engine, ...flags], {
-					stdio: ["pipe", "pipe", "pipe"],
-					env,
-				});
-				proc.stdin.write(args.query);
-				proc.stdin.end();
-				let out = "";
-				let err = "";
-				let settled = false;
-				const finish = (value: JsonObject) => {
-					if (settled) return;
-					settled = true;
-					clearTimeout(timer);
-					resolve(value);
-				};
-				const timer = setTimeout(() => {
-					try {
-						proc.kill("SIGTERM");
-					} catch {
-						// Process may have already exited.
-					}
-					finish(errorObject(`greedysearch timed out after ${DEFAULT_TIMEOUT_MS}ms`, "timeout", true));
-				}, DEFAULT_TIMEOUT_MS);
-				timer.unref?.();
-				context.abortSignal?.addEventListener(
-					"abort",
-					() => {
-						try {
-							proc.kill("SIGTERM");
-						} catch {
-							// Process may have already exited.
-						}
-						finish(errorObject("greedysearch aborted", "aborted", true));
-					},
-					{ once: true },
-				);
-				proc.stdout.on("data", (d: Buffer) => {
-					out += d.toString("utf8");
-				});
-				proc.stderr.on("data", (d: Buffer) => {
-					err += d.toString("utf8");
-					if (err.length > 50_000) err = err.slice(-50_000);
-				});
-				proc.on("error", (e: Error) => finish(errorObject(e.message, "spawn_error", true)));
-				proc.on("close", (code: number | null) => {
-					if (settled) return;
-					if (code !== 0) {
-						finish(errorObject(err.trim() || `search exited with code ${code}`, "exit_error", true));
-						return;
-					}
-					try {
-						const parsed = JSON.parse(out.trim()) as JsonObject;
-						finish(parsed);
-					} catch {
-						finish(errorObject(`invalid JSON from search: ${out.slice(0, 200)}`, "bad_json", false));
-					}
-				});
-			}),
-	);
+	const signal = context.abortSignal;
+	try {
+		return await oneAtATime(() => runCli([engine, ...flags], args.query, { cwd: dir, env }, signal), signal);
+	} catch (error) {
+		if (signal?.aborted) return errorObject("greedysearch aborted", "aborted");
+		return errorObject(error instanceof Error ? error.message : String(error), "spawn_error");
+	}
 }
 
-function toolsOf(things: readonly Held[], inEffect: (thing: SearchId) => boolean): HarnessTool[] {
+/** Stops the CLI and its extractors, which outlive it otherwise. Chrome is in a group of its own and stays up. */
+function stopAll(proc: ChildProcess): void {
+	if (process.platform === "win32" || proc.pid === undefined) {
+		proc.kill("SIGTERM");
+		return;
+	}
+	try {
+		process.kill(-proc.pid, "SIGTERM");
+	} catch {
+		// The group is gone already: it ended on its own.
+	}
+}
+
+/** One run of the CLI. It settles only once the process is gone, so the next search never meets this one. */
+function runCli(
+	args: readonly string[],
+	query: string,
+	{ cwd, env }: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
+	signal: AbortSignal | undefined,
+): Promise<JsonObject> {
+	mkdirSync(cwd, { recursive: true });
+	return new Promise((resolve, reject) => {
+		const proc = spawn(process.execPath, [SEARCH_BIN, ...args], {
+			cwd,
+			env,
+			stdio: ["pipe", "pipe", "pipe"],
+			// A process group of its own, for stopAll.
+			detached: process.platform !== "win32",
+		});
+		let out = "";
+		let err = "";
+		let stopped: JsonObject | undefined;
+		const stop = (why: JsonObject) => {
+			stopped ??= why;
+			stopAll(proc);
+		};
+		const onAbort = () => stop(errorObject("greedysearch aborted", "aborted"));
+		const limit = timeoutMs();
+		const timer = setTimeout(() => stop(errorObject(`greedysearch timed out after ${limit}ms`, "timeout")), limit);
+		const over = () => {
+			clearTimeout(timer);
+			signal?.removeEventListener("abort", onAbort);
+		};
+		signal?.addEventListener("abort", onAbort, { once: true });
+		proc.stdout.setEncoding("utf8").on("data", (text: string) => {
+			out += text;
+		});
+		proc.stderr.setEncoding("utf8").on("data", (text: string) => {
+			err = (err + text).slice(-50_000);
+		});
+		proc.on("error", (error) => {
+			over();
+			reject(error);
+		});
+		proc.on("close", (code) => {
+			over();
+			if (stopped !== undefined) return resolve(stopped);
+			if (code !== 0) return resolve(errorObject(err.trim() || `search exited with code ${code}`, "exit_error"));
+			try {
+				resolve(JSON.parse(out.trim()) as JsonObject);
+			} catch {
+				resolve(errorObject(`invalid JSON from search: ${out.slice(0, 200)}`, "bad_json", false));
+			}
+		});
+		// A process that ended before it read the query closes the pipe; `close` says how it ended.
+		proc.stdin.on("error", () => undefined);
+		proc.stdin.end(query);
+	});
+}
+
+function toolsOf(things: readonly Held[], inEffect: (thing: SearchId) => boolean, dirOf: () => string): HarnessTool[] {
 	const nearest = things.at(-1);
 	if (nearest === undefined) return [];
 	const read = nearest.ref.state.value.kind === "live" ? withTicks(nearest.ref, "read") : undefined;
@@ -243,7 +262,7 @@ function toolsOf(things: readonly Held[], inEffect: (thing: SearchId) => boolean
 					if (held === undefined) throw forbidden(`greedysearch: ${tool} is not granted here`);
 					if (held.disabled.value.includes(tool)) throw forbidden(`greedysearch: ${tool} is switched off here`);
 					const options = held.options.value;
-					const result = await runGreedySearch(args, options, context);
+					const result = await runGreedySearch(args, options, dirOf(), context);
 					const text = summaryOf(result);
 					const count = Array.isArray(result._sources) ? result._sources.length : undefined;
 					return {
@@ -258,6 +277,16 @@ function toolsOf(things: readonly Held[], inEffect: (thing: SearchId) => boolean
 }
 
 export default defineFacet((host, self) => {
+	let dir: string | undefined;
+	contribute(host, greedySearchPlugin.id("files"), (object) => {
+		// The session's own folder: what it found goes when it does, and no project gets a `.pi/` it did not ask for.
+		dir = join(object.registry(WorkerRuntime).value.dir, "greedysearch");
+	});
+	const dirOf = (): string => {
+		if (dir === undefined) throw new Error("greedysearch: the session has no folder yet");
+		return dir;
+	};
+
 	thingTools(self, SearchKind, {
 		description: "Greedy Search: multi-engine web search and research via local Chrome.",
 		instructions:
@@ -339,7 +368,7 @@ export default defineFacet((host, self) => {
 		const use = withTicks(nearest.ref, "use");
 		if (use === undefined) return {};
 		return {
-			tools: toolsOf(things, (thing) => thing === nearest.thing),
+			tools: toolsOf(things, (thing) => thing === nearest.thing, dirOf),
 			...managedPart(use.disabled.value),
 			again: againAll(
 				againWhen([use.disabled], (off) => SWITCHES.filter((name) => off.includes(name)).join(",")),

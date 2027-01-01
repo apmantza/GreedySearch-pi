@@ -29,6 +29,7 @@ import {
 } from "node:fs";
 import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
+import { getPortPid } from "../src/search/browser-lifecycle.mjs";
 import { httpGet, minimizeViaCDP } from "../src/search/minimize.mjs";
 
 const PORT = 9222;
@@ -151,30 +152,6 @@ function isRunning() {
 		return pid;
 	} catch {
 		return false;
-	}
-}
-
-function getPortPid(port) {
-	try {
-		const os = platform();
-		if (os === "win32") {
-			const out = execSync(`netstat -ano -p TCP 2>nul`, { encoding: "utf8" });
-			const regex = new RegExp(
-				String.raw`TCP\s+[^\s]*:${port}\s+[^\s]*:0\s+LISTENING\s+(\d+)`,
-				"i",
-			);
-			const match = out.match(regex);
-			return match ? Number.parseInt(match[1], 10) : null;
-		}
-		const out = execSync(
-			String.raw`lsof -i :${port} -t 2>/dev/null || ss -tlnp 2>/dev/null | grep :${port} | grep -oP 'pid=\K\d+'`,
-			{
-				encoding: "utf8",
-			},
-		).trim();
-		return out ? Number.parseInt(out.split("\n")[0], 10) : null;
-	} catch {
-		return null;
 	}
 }
 

@@ -22,6 +22,7 @@ import {
 import http from "node:http";
 import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
+import { getPortPid } from "../src/search/browser-lifecycle.mjs";
 
 const TMP = tmpdir().replaceAll("\\", "/");
 const PORT = 9222;
@@ -63,26 +64,6 @@ function probe() {
 			resolve({ ok: false });
 		});
 	});
-}
-
-function getPortPid(port) {
-	try {
-		if (platform() === "win32") {
-			const out = execSync(`netstat -ano -p TCP 2>nul`, { encoding: "utf8" });
-			const re = new RegExp(
-				String.raw`TCP\s+\S+:${port}\s+\S+:0\s+LISTENING\s+(\d+)`,
-				"i",
-			);
-			return (out.match(re) || [])[1] ? parseInt(out.match(re)[1]) : null;
-		}
-		const out = execSync(
-			`lsof -i :${port} -t 2>/dev/null || ss -tlnp 2>/dev/null | grep :${port} | grep -oP 'pid=\\K\\d+'`,
-			{ encoding: "utf8" },
-		).trim();
-		return out ? parseInt(out.split("\n")[0]) : null;
-	} catch {
-		return null;
-	}
 }
 
 function forceKillPort() {

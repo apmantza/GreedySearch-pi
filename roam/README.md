@@ -32,6 +32,9 @@ return r._sources ?? r;
 
 ## Notes
 
-- Searches run against a shared local Chrome profile (`/tmp/greedysearch-chrome-profile`); concurrent plugin calls are serialized.
+- Searches share one local Chrome and its profile (`greedysearch-chrome-profile` in the system's temporary folder), so they run one at a time across all Pi Roam sessions; the others wait. Searches from Pi, the CLI or the MCP server do not take part in that.
+- Cancelling a run stops its search and drops the ones it has waiting. Chrome stays open.
+- A search may run for 15 minutes, not counting its wait. Set `GREEDY_SEARCH_TIMEOUT_MS` in the server's environment to change that.
+- Fetched sources and research bundles are kept in the session's own folder and go when the session does.
 - Headless is the default. If a run requires manual verification, solve it in the opened Chrome window and rerun.
 - Research mode can take several minutes.
