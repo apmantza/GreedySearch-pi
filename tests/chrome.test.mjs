@@ -4,8 +4,12 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { connect } from "node:net";
 import { test } from "node:test";
-import { commandLineMatchesGreedyChrome, getPortPid } from "../src/search/browser-lifecycle.mjs";
-import { detectHeadlessFromChromeCommandLine, isChromeHeadless } from "../src/search/chrome.mjs";
+import {
+	commandLineMatchesGreedyChrome,
+	detectHeadlessFromChromeCommandLine,
+	getPortPid,
+	isChromeHeadless,
+} from "../src/search/browser-lifecycle.mjs";
 
 // Recurrence: lsof also lists a port's clients, lowest pid first. An `all` search that had just launched Chrome was
 // taken for a ghost process on the port by its own extractor, and killed.

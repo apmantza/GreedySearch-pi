@@ -48,7 +48,6 @@ GS=~/.pi/agent/git/github.com/apmantza/GreedySearch-pi
 node "$GS/bin/launch.mjs" --status
 node "$GS/bin/visible.mjs"
 node "$GS/bin/visible.mjs" --kill
-node "$GS/bin/kill-visible.mjs"
 node "$GS/bin/cdp-visible.mjs" list
 node "$GS/bin/cdp-headless.mjs" list
 node "$GS/bin/cdp-greedy.mjs" list
@@ -61,7 +60,6 @@ GS="$(npm root -g)/@apmantza/greedysearch-pi"
 node "$GS/bin/launch.mjs" --status
 node "$GS/bin/visible.mjs"
 node "$GS/bin/visible.mjs" --kill
-node "$GS/bin/kill-visible.mjs"
 node "$GS/bin/cdp-visible.mjs" list
 node "$GS/bin/cdp-headless.mjs" list
 node "$GS/bin/cdp-greedy.mjs" list

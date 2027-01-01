@@ -64,7 +64,7 @@ npm run test:pi-roam -- --live   # plus one real Google search; needs port 9222 
 # Long anonymous ChatGPT stream must not trigger visible recovery
 node scripts/smoke-chatgpt-long.mjs
 
-node bin/launch.mjs --kill || node bin/kill-visible.mjs
+node bin/launch.mjs --kill
 node bin/search.mjs all --inline --stdin --full <<'EOF'
 TypeScript 5.8 5.9 Node.js ESM module-resolution changes
 EOF

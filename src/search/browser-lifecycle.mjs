@@ -20,7 +20,11 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { platform, tmpdir } from "node:os";
-import { GREEDY_PORT, GREEDY_PROFILE_DIR } from "./constants.mjs";
+import {
+	CHROME_MODE_FILE,
+	GREEDY_PORT,
+	GREEDY_PROFILE_DIR,
+} from "./constants.mjs";
 import { resolveSystemCmd } from "../utils/system-cmds.mjs";
 
 const _tmp = tmpdir().replaceAll("\\", "/");
@@ -37,8 +41,7 @@ const LAUNCH_LOCK_FILE = `${_tmp}/greedysearch-chrome-launch.lock`;
 const LOCK_STALE_MS = 15000;
 
 // Legacy file paths (kept for backward compat during migration)
-const LEGACY_PID_FILE = `${_tmp}/greedysearch-chrome.pid`;
-const LEGACY_MODE_FILE = `${_tmp}/greedysearch-chrome-mode`;
+export const PID_FILE = `${_tmp}/greedysearch-chrome.pid`;
 const LEGACY_ACTIVITY_FILE = `${_tmp}/greedysearch-chrome-last-activity`;
 
 // ─── Types ───────────────────────────────────────────────────────────
@@ -61,7 +64,7 @@ const LEGACY_ACTIVITY_FILE = `${_tmp}/greedysearch-chrome-last-activity`;
  * @param {number} pid
  * @returns {boolean}
  */
-function processExists(pid) {
+export function processExists(pid) {
 	if (!Number.isInteger(pid) || pid <= 0) return false;
 	try {
 		process.kill(pid, 0);
@@ -179,6 +182,45 @@ export function getPortPid(port = GREEDY_PORT) {
 	}
 }
 
+export function detectHeadlessFromChromeCommandLine(
+	cmdLine,
+	debugPort = GREEDY_PORT,
+) {
+	const normalized = String(cmdLine || "").toLowerCase();
+	if (
+		!normalized.includes(`--remote-debugging-port=${debugPort}`) ||
+		normalized.includes("--type=")
+	) {
+		return null;
+	}
+	return normalized.includes("--headless");
+}
+
+/** Check if the running Chrome was launched in headless mode */
+export function isChromeHeadless() {
+	// Prefer the live Chrome command line over the mode marker. The marker can be
+	// stale after cross-process relaunches; using it as authoritative made Gemini
+	// synthesis kill a visible Chrome immediately after opening its tab.
+	try {
+		const portPid = getPortPid();
+		const cmdLine = portPid ? getProcessCommandLine(portPid) : null;
+		const headless = detectHeadlessFromChromeCommandLine(cmdLine);
+		if (headless !== null) {
+			try {
+				writeFileSync(CHROME_MODE_FILE, headless ? "headless" : "visible", "utf8");
+			} catch {}
+			return headless;
+		}
+	} catch {}
+
+	try {
+		if (!existsSync(CHROME_MODE_FILE)) return true; // default: headless
+		return readFileSync(CHROME_MODE_FILE, "utf8").trim() === "headless";
+	} catch {
+		return true;
+	}
+}
+
 // ─── Force-kill ──────────────────────────────────────────────────────
 
 /**
@@ -186,7 +228,7 @@ export function getPortPid(port = GREEDY_PORT) {
  * @param {number} pid
  * @returns {boolean} true if kill was attempted
  */
-function forceKillProcess(pid) {
+export function forceKillProcess(pid) {
 	try {
 		if (platform() === "win32") {
 			execSync(`${resolveSystemCmd("taskkill")} /F /T /PID ${pid}`, {
@@ -246,13 +288,13 @@ export function readMetadata() {
 
 	// Legacy fallback: read old PID/mode/activity files
 	try {
-		const browserPid = existsSync(LEGACY_PID_FILE)
-			? Number.parseInt(readFileSync(LEGACY_PID_FILE, "utf8").trim(), 10) ||
+		const browserPid = existsSync(PID_FILE)
+			? Number.parseInt(readFileSync(PID_FILE, "utf8").trim(), 10) ||
 				undefined
 			: undefined;
 
-		const sessionMode = existsSync(LEGACY_MODE_FILE)
-			? readFileSync(LEGACY_MODE_FILE, "utf8").trim() === "visible"
+		const sessionMode = existsSync(CHROME_MODE_FILE)
+			? readFileSync(CHROME_MODE_FILE, "utf8").trim() === "visible"
 				? "visible"
 				: "headless"
 			: "headless";
@@ -306,10 +348,10 @@ export function writeMetadata(metadata) {
 	// Backward-compat legacy files
 	try {
 		if (metadata.browserPid)
-			writeFileSync(LEGACY_PID_FILE, String(metadata.browserPid), "utf8");
+			writeFileSync(PID_FILE, String(metadata.browserPid), "utf8");
 	} catch {}
 	try {
-		writeFileSync(LEGACY_MODE_FILE, metadata.sessionMode, "utf8");
+		writeFileSync(CHROME_MODE_FILE, metadata.sessionMode, "utf8");
 	} catch {}
 	try {
 		writeFileSync(LEGACY_ACTIVITY_FILE, String(metadata.lastActivity), "utf8");
@@ -324,10 +366,10 @@ export function clearMetadata() {
 		unlinkSync(METADATA_FILE);
 	} catch {}
 	try {
-		unlinkSync(LEGACY_PID_FILE);
+		unlinkSync(PID_FILE);
 	} catch {}
 	try {
-		unlinkSync(LEGACY_MODE_FILE);
+		unlinkSync(CHROME_MODE_FILE);
 	} catch {}
 	try {
 		unlinkSync(LEGACY_ACTIVITY_FILE);
@@ -357,23 +399,6 @@ export function registerClient(metadata) {
 	return updated;
 }
 
-/**
- * Unregister the current process as a client of the browser.
- * @param {BrowserMetadata} metadata
- * @returns {BrowserMetadata} updated metadata
- */
-export function unregisterClient(metadata) {
-	if (!metadata) return metadata;
-	const updated = {
-		...metadata,
-		clientPids: metadata.clientPids
-			.filter((p) => p !== process.pid)
-			.filter((p) => processExists(p)),
-	};
-	writeMetadata(updated);
-	return updated;
-}
-
 // ─── Activity tracking ───────────────────────────────────────────────
 
 /**
@@ -389,24 +414,6 @@ export function touchActivity(metadata) {
 			writeFileSync(LEGACY_ACTIVITY_FILE, String(ts), "utf8");
 		}
 	} catch {}
-}
-
-// ─── Idle check ──────────────────────────────────────────────────────
-
-const IDLE_TIMEOUT_MINUTES =
-	Number.parseInt(process.env.GREEDY_SEARCH_IDLE_TIMEOUT_MINUTES || "5", 10) ||
-	5;
-
-/**
- * Check if the browser has been idle long enough to kill.
- * @param {BrowserMetadata} metadata
- * @returns {boolean} true if browser should be killed
- */
-export function isIdleExpired(metadata) {
-	if (IDLE_TIMEOUT_MINUTES <= 0) return false;
-	if (!metadata || !metadata.lastActivity) return false;
-	const idleMs = Date.now() - metadata.lastActivity;
-	return idleMs / 60000 >= IDLE_TIMEOUT_MINUTES;
 }
 
 // ─── Stale session cleanup ───────────────────────────────────────────
@@ -559,76 +566,4 @@ export function acquireLaunchLock() {
 
 	// Another process holds the lock and is alive
 	return { acquired: false, release: () => {} };
-}
-
-// ─── High-level lifecycle ────────────────────────────────────────────
-
-/**
- * Check if GreedySearch Chrome is running, verified by process command line.
- * @returns {{ running: boolean, pid: number|null, metadata: BrowserMetadata|null }}
- */
-export function checkRunning() {
-	const metadata = readMetadata();
-	if (!metadata || !metadata.browserPid) {
-		// Check port as fallback
-		const portPid = getPortPid();
-		if (
-			portPid &&
-			verifyBrowserProcess(portPid, GREEDY_PROFILE_DIR, GREEDY_PORT)
-		) {
-			return { running: true, pid: portPid, metadata };
-		}
-		return { running: false, pid: null, metadata: null };
-	}
-
-	const alive = processExists(metadata.browserPid);
-	if (!alive) {
-		return { running: false, pid: null, metadata };
-	}
-
-	const verified = verifyBrowserProcess(
-		metadata.browserPid,
-		metadata.tempDir,
-		metadata.debugPort,
-	);
-
-	if (!verified) {
-		// PID exists but isn't our Chrome — check port
-		const portPid = getPortPid();
-		if (
-			portPid &&
-			verifyBrowserProcess(portPid, GREEDY_PROFILE_DIR, GREEDY_PORT)
-		) {
-			return { running: true, pid: portPid, metadata };
-		}
-		return { running: false, pid: null, metadata };
-	}
-
-	return { running: true, pid: metadata.browserPid, metadata };
-}
-
-/**
- * Kill the GreedySearch Chrome, cleaning up metadata and legacy files.
- * @returns {boolean} true if Chrome was killed
- */
-export function killChrome() {
-	const { running, pid } = checkRunning();
-	if (!running || !pid) {
-		clearMetadata();
-		return false;
-	}
-
-	const killed = forceKillProcess(pid);
-	clearMetadata();
-	return killed;
-}
-
-/**
- * Perform a full cleanup of stale/orphaned sessions and return whether
- * Chrome is ready. If Chrome is dead but metadata exists, cleanup happens.
- * @returns {Promise<{ running: boolean, pid: number|null, metadata: BrowserMetadata|null }>}
- */
-export async function ensureCleanSession() {
-	cleanupStaleSessions();
-	return checkRunning();
 }
