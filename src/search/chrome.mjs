@@ -25,10 +25,10 @@ import {
 	cdp as _cdp,
 	injectHeadlessStealth,
 } from "../../extractors/common.mjs";
+import { ENGINES } from "../engines.mjs";
 import {
 	ACTIVE_PORT_FILE,
 	GREEDY_PORT,
-	PAGES_CACHE,
 } from "./constants.mjs";
 import {
 	readMetadata,
@@ -153,10 +153,9 @@ export async function openNewTab(url = "about:blank") {
 	} catch {
 		throw new Error(`openNewTab: invalid URL "${url}"`);
 	}
-	const needsStealth =
-		hostname === "www.perplexity.ai" ||
-		hostname === "perplexity.ai" ||
-		hostname.endsWith(".perplexity.ai");
+	const needsStealth = Object.values(ENGINES).some(
+		(engine) => engine.opensBlank && new URL(engine.url).hostname === hostname,
+	);
 
 	if (needsStealth) {
 		// Perplexity: create blank tab, inject stealth (fire-and-forget), return.
@@ -241,17 +240,6 @@ export async function closeTabs(targetIds = []) {
 	);
 	if (targetIds.length > 0) {
 		await cdp(["list"]).catch(() => null);
-	}
-}
-
-export function getFullTabFromCache(engine, engineDomains) {
-	try {
-		if (!existsSync(PAGES_CACHE)) return null;
-		const pages = JSON.parse(readFileSync(PAGES_CACHE, "utf8"));
-		const found = pages.find((p) => p.url.includes(engineDomains[engine]));
-		return found ? found.targetId : null;
-	} catch {
-		return null;
 	}
 }
 

@@ -1,12 +1,6 @@
 // src/search/recovery.mjs — Headless-block detection and visible recovery policy
 
-// Only these engines use automatic headless → visible recovery. Google is
-// intentionally excluded for now; see issue #9 discussion / maintainer choice.
-export const HEADLESS_RECOVERY_ENGINES = [
-	"perplexity",
-	"chatgpt",
-	"semantic-scholar",
-];
+import { ENGINE_NAMES, ENGINES } from "../engines.mjs";
 
 // blockedBy values that indicate visible-mode cookies CANNOT bypass the block.
 // These still match the "headless blocked" shape but should NOT trigger
@@ -49,7 +43,8 @@ export function isNonRecoverableBlockedBy(blockedBy) {
 }
 
 export function findHeadlessBlockedEngines(resultsByEngine) {
-	return HEADLESS_RECOVERY_ENGINES.filter((engine) => {
+	return ENGINE_NAMES.filter((engine) => {
+		if (!ENGINES[engine].retryVisible) return false;
 		const result = resultsByEngine?.[engine];
 		if (!result) return false;
 		// Data-driven: check envelope first (zero regex cost)

@@ -64,10 +64,10 @@ describe("a research search that takes too long", () => {
 		const pidFile = copy.path("pid");
 		writeFileSync(
 			copy.path("bin", "search.mjs"),
-			`import { runExtractor } from "../src/search/engines.mjs";\nawait runExtractor("stuck.mjs", "q");\n`,
+			`import { runExtractor } from "../src/search/run-extractor.mjs";\nawait runExtractor("perplexity", "q");\n`,
 		);
 		writeFileSync(
-			copy.path("extractors", "stuck.mjs"),
+			copy.path("extractors", "perplexity.mjs"),
 			`import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetTimeout(() => {}, 60000);\n`,
 		);
 		const { runChildSearch } = await copy.load("src", "search", "child-search.mjs");

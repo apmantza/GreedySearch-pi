@@ -2,10 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { searchCall } from "../src/search-bin.mjs";
-import { ENGINES } from "../src/search/constants.mjs";
 import {
-	CANONICAL_ENGINES,
-	CLI_ENGINE_ALIASES,
 	CLI_ONLY_PARAMS,
 	renderMcpSchema,
 	RESEARCH_SCALE_PRESETS,
@@ -43,12 +40,6 @@ const schema = renderMcpSchema();
 test("contract: MCP schema matches TOOL_PARAMS", () =>
 	assert.deepEqual(Object.keys(schema.properties), Object.keys(TOOL_PARAMS)));
 test("contract: required=[query]", () => assert.deepEqual(schema.required, ["query"]));
-
-for (const engine of CANONICAL_ENGINES)
-	test(`contract: engine ${engine} exists in registry`, () => assert.ok(ENGINES[engine]));
-for (const [engine, alias] of Object.entries(CLI_ENGINE_ALIASES))
-	test(`contract: alias ${alias} -> ${engine}`, () =>
-		assert.equal(ENGINES[alias], ENGINES[engine]));
 
 // researchScale replaced three of these, and the tool always asks for full answers.
 test("contract: trimmed params stay out of TOOL_PARAMS", () => {

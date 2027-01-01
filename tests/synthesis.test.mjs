@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseGeminiJson } from "../src/search/research/text.mjs";
 import { claimsFrom } from "../src/search/simple-research.mjs";
-import { getSynthesisStartUrl, normalizeSynthesizer } from "../src/search/synthesis-runner.mjs";
+import { normalizeSynthesizer } from "../src/search/synthesis-runner.mjs";
 import {
 	buildSynthesisPrompt,
 	getEngineSummaryKeys,
@@ -15,8 +15,6 @@ test("synthesizer: gem alias normalizes to gemini", () =>
 	assert.equal(normalizeSynthesizer("gem"), "gemini"));
 test("synthesizer: gpt alias normalizes to chatgpt", () =>
 	assert.equal(normalizeSynthesizer("gpt"), "chatgpt"));
-test("synthesizer: chatgpt start URL", () =>
-	assert.equal(getSynthesisStartUrl("chatgpt"), "https://chatgpt.com/"));
 
 test("synthesis prompt: includes chatgpt/gemini summaries, excludes metadata", () => {
 	const results = {

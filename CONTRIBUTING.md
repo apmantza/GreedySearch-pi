@@ -69,39 +69,22 @@ formatter. Engines are wired in three places:
      `injectClipboardInterceptor(tab, "__myClipboard")` before clicking
      the copy button, then read `window.__myClipboard` via `cdp(["eval", …])`.
 
-2. **Engine registration** in `src/search/constants.mjs`:
-   - Add a `ENGINES["<name>"] = "<name>.mjs"` entry (and any aliases).
-   - Add a `ENGINE_DOMAINS["<name>"] = "host.tld"` entry.
-   - Research/academic engines are opt-in: leave them out of
-     `DEFAULT_ENGINES` unless they should participate in normal casual
-     `engine: "all"` searches, and document adding them to
-     `~/.pi/greedyconfig.engines` in `docs/usage.md`.
+2. **A row in `src/engines.mjs`**: its names, extractor, start page and time
+   limits, and whether `all` asks it, whether it is asked again in a visible
+   Chrome when blocked, and whether it can combine the answers. Everything
+   else reads that table. Leave research and academic engines out of `all`
+   (no `inCouncil`); users add them in `~/.pi/greedyconfig`.
 
-3. **Pre-seeded homepage** in `bin/search.mjs` (`ENGINE_START_URLS`):
-   - If the engine has a useful starting page (so extractors can
-     skip the initial navigation), add an entry to
-     `ENGINE_START_URLS`. Skip for engines that always navigate
-     fresh from a query URL.
-
-4. **Headless → visible recovery** (optional) in
-   `src/search/recovery.mjs`:
-   - Add the engine name to `HEADLESS_RECOVERY_ENGINES` if it benefits
-     from automatic visible-mode retry on Cloudflare/captcha blocks
-     (Perplexity, ChatGPT, Semantic Scholar all do).
-   - The wrapper picks up the new engine name automatically because
-     `bin/search.mjs` maps extractor scripts to engine names via the
-     same `ENGINES` map.
-
-5. **Tests**:
+3. **Tests**:
    - Add what can be checked without the site to the matching file in
      `tests/`; `tests/gemini-page.test.mjs` shows how to check page markup.
    - Add a question to `tests/live/search.test.mjs`, so that a change to
      the site is noticed.
 
-6. **Docs**:
+4. **Docs**:
    - Add an `[Unreleased]` entry to `CHANGELOG.md`.
-   - Update the engine list in `README.md`, `docs/usage.md`, and the Pi
-     tool description/schema in `src/tools/greedy-search-handler.ts`.
+   - Update the engine list in `README.md` and `docs/usage.md`. The tool's
+     description and parameters update themselves.
 
 ## PR checklist
 

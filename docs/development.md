@@ -5,6 +5,7 @@
 - `index.ts` — Pi extension entrypoint.
 - `src/tools/greedy-search-handler.ts` — Pi tool registration/handler.
 - `bin/search.mjs` — CLI orchestration.
+- `src/engines.mjs` — the list of engines, which everything else reads.
 - `extractors/` — engine-specific browser automation.
 - `src/search/` — search pipeline, Chrome lifecycle, recovery, synthesis,
   source ranking, and research orchestration.
@@ -83,9 +84,7 @@ When adding or changing an extractor:
 2. Prefer single in-browser polling evals over Node-side CDP polling loops.
 3. Use language-agnostic selectors and data attributes where possible.
 4. Avoid matching English UI strings except as a last resort.
-5. Register new engines in both `src/search/constants.mjs` and `bin/search.mjs`
-   when they need all-mode pre-seeding.
-6. Update `README.md`, `docs/`, `src/tools/greedy-search-handler.ts`, and
-   `CHANGELOG.md`.
+5. Give a new engine its row in `src/engines.mjs`, the one list of engines.
+6. Update `README.md`, `docs/`, and `CHANGELOG.md`.
 
 See [`AGENTS.md`](../AGENTS.md) for the full extractor and recovery guide.

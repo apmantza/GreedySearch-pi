@@ -4,7 +4,6 @@ import { test } from "node:test";
 import {
 	ALL_ENGINES,
 	DEFAULT_SYNTHESIZER,
-	ENGINES,
 	RESEARCH_ENGINES,
 } from "../src/search/constants.mjs";
 import { parseActionPlan, queriesToActions, validateAction } from "../src/search/research/actions.mjs";
@@ -27,12 +26,6 @@ test("research config: reuses normal all-engine fan-out", () =>
 	assert.deepEqual(RESEARCH_ENGINES, ALL_ENGINES));
 test("research config: default synthesizer is gemini", () =>
 	assert.equal(DEFAULT_SYNTHESIZER, "gemini"));
-test("research config: consensus is not a registered engine", () =>
-	assert.ok(!ENGINES.consensus && !ENGINES.cns));
-test("research config: semantic-scholar is registered with s2 alias", () => {
-	assert.ok(ENGINES["semantic-scholar"]);
-	assert.equal(ENGINES.s2, ENGINES["semantic-scholar"]);
-});
 test("research options: clamp and fallback values", () => {
 	const { breadth, iterations, maxSources } = clampResearchOptions({ breadth: 99, iterations: 0 });
 	assert.deepEqual({ breadth, iterations, maxSources }, { breadth: 5, iterations: 1, maxSources: 10 });

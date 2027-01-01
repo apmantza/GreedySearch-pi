@@ -20,6 +20,7 @@
 //   node search.mjs all "how does TCP congestion control work"
 
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { ENGINES, findEngine } from "../src/engines.mjs";
 import {
 	ENGINES_TEXT_CLI,
 	RESEARCH_SCALE_PRESETS,
@@ -39,11 +40,9 @@ import {
 } from "../src/search/chrome.mjs";
 import {
 	ALL_ENGINES,
-	ENGINES,
 	SYNTHESIZER,
 	VISIBLE_RECOVERY_LOG,
 } from "../src/search/constants.mjs";
-import { runExtractor } from "../src/search/engines.mjs";
 import {
 	fetchMultipleSources,
 	fetchTopSource,
@@ -57,13 +56,13 @@ import {
 	isManualVerificationError,
 	isNonRecoverableBlockedBy,
 } from "../src/search/recovery.mjs";
+import { runExtractor } from "../src/search/run-extractor.mjs";
 import {
 	buildSourceRegistry,
 	mergeFetchDataIntoSources,
 } from "../src/search/sources.mjs";
 import { buildConfidence } from "../src/search/synthesis.mjs";
 import {
-	getSynthesisStartUrl,
 	normalizeSynthesizer,
 	synthesizeResults,
 } from "../src/search/synthesis-runner.mjs";
@@ -337,39 +336,21 @@ async function main() {
 
 		// Create fresh tabs for each engine in parallel, seeded directly to the
 		// engine homepage so extractors can skip the initial navigation.
-		const ENGINE_START_URLS = {
-			perplexity: "https://www.perplexity.ai/",
-			google: "https://www.google.com/",
-			chatgpt: "https://chatgpt.com/",
-			gemini: "https://gemini.google.com/app",
-			"semantic-scholar": "https://www.semanticscholar.org/",
-			semanticscholar: "https://www.semanticscholar.org/",
-			s2: "https://www.semanticscholar.org/",
-		};
 		const engineTabs = await Promise.all(
-			ALL_ENGINES.map((e) => openNewTab(ENGINE_START_URLS[e])),
+			ALL_ENGINES.map((e) => openNewTab(ENGINES[e].url)),
 		);
 		// Refresh cache so the new tabs are discoverable by cdp.mjs
 		await cdp(["list"]);
-
-		// Time-bounded per-engine extraction so slow engines don't stall the batch.
-		const engineTimeoutFor = (engineName) => {
-			// Research-length ChatGPT answers can stream for ~40s after a ~10s
-			// navigation/submit. Short answers still return as soon as the stop
-			// button disappears; this is only the outer hard-kill budget.
-			if (engineName === "chatgpt") return 90000;
-			return legacyFast ? 35000 : 70000;
-		};
 
 		try {
 			const results = await Promise.allSettled(
 				ALL_ENGINES.map((e, i) =>
 					runExtractor(
-						ENGINES[e],
+						e,
 						normalizeQuery(query),
 						engineTabs[i],
 						short,
-						engineTimeoutFor(e),
+						legacyFast ? ENGINES[e].fastTimeLimitMs : undefined,
 						locale,
 					)
 						.then((r) => {
@@ -471,7 +452,7 @@ async function main() {
 					// and a second retry on the same tab should succeed.
 					const retries = await Promise.allSettled(
 						recoveryCandidates.map((e, i) =>
-							runExtractor(ENGINES[e], query, retryTabs[i], short, null, locale)
+							runExtractor(e, query, retryTabs[i], short, undefined, locale)
 								.then((r) => ({ engine: e, ...r }))
 								.catch((err) => ({
 									engine: e,
@@ -516,11 +497,11 @@ async function main() {
 							stillBlocked.map((e) => {
 								const idx = recoveryCandidates.indexOf(e);
 								return runExtractor(
-									ENGINES[e],
+									e,
 									query,
 									retryTabs[idx],
 									short,
-									null,
+									undefined,
 									locale,
 								)
 									.then((r) => ({ engine: e, ...r }))
@@ -619,14 +600,13 @@ async function main() {
 							);
 							await Promise.allSettled(
 								clearedEngines.map(async (p) => {
-									const script = ENGINES[p.engine];
 									try {
 										const result = await runExtractor(
-											script,
+											p.engine,
 											query,
 											p.tab,
 											short,
-											null,
+											undefined,
 											locale,
 										);
 										out[p.engine] = result;
@@ -726,7 +706,7 @@ async function main() {
 				);
 				let synthesisTab = null;
 				try {
-					synthesisTab = await openNewTab(getSynthesisStartUrl(synthesizer));
+					synthesisTab = await openNewTab(ENGINES[synthesizer]?.url);
 					const synthesis = await synthesizeResults(query, out, {
 						grounded: groundedSynthesis,
 						tabPrefix: synthesisTab,
@@ -751,7 +731,7 @@ async function main() {
 			}
 
 			if (fetchSource) {
-				const top = pickTopSource(out);
+				const top = out._sources[0];
 				if (top) out._topSource = await fetchTopSource(top.canonicalUrl || top.url);
 			}
 
@@ -770,21 +750,21 @@ async function main() {
 	}
 
 	// Single engine
-	const script = ENGINES[engine];
-	if (!script) {
+	const asked = findEngine(engine);
+	if (!asked) {
 		process.stderr.write(
-			`Unknown engine: "${engine}"\nAvailable: ${Object.keys(ENGINES).join(", ")}\n`,
+			`Unknown engine: "${engine}"\nAvailable: ${ENGINES_TEXT_CLI}\n`,
 		);
 		process.exit(1);
 	}
 
 	try {
 		const result = await runExtractor(
-			script,
+			asked,
 			normalizeQuery(query),
 			null,
 			short,
-			null,
+			undefined,
 			locale,
 		);
 		if (fetchSource && result.sources?.length > 0) {
@@ -792,15 +772,8 @@ async function main() {
 		}
 		writeOutput(result, outFile, { inline, synthesize: false, query });
 	} catch (e) {
-		const recoveryEngine = script.includes("perplexity")
-			? "perplexity"
-			: script.includes("chatgpt")
-				? "chatgpt"
-				: script.includes("semantic-scholar")
-					? "semantic-scholar"
-					: null;
 		const canRetryVisible =
-			recoveryEngine &&
+			ENGINES[asked].retryVisible &&
 			process.env.GREEDY_SEARCH_VISIBLE !== "1" &&
 			isHeadlessBlockedResult(e);
 
@@ -808,9 +781,9 @@ async function main() {
 			logVisibleRecovery({
 				scope: "single",
 				phase: "start",
-				engines: [recoveryEngine],
+				engines: [asked],
 				reasons: {
-					[recoveryEngine]: {
+					[asked]: {
 						error: e.message || null,
 						envelope: e.envelope || null,
 						lastStage: e.lastStage || null,
@@ -818,7 +791,7 @@ async function main() {
 				},
 			});
 			process.stderr.write(
-				`[greedysearch] 🔓 ${recoveryEngine} blocked in headless — retrying visible to establish cookies...\n`,
+				`[greedysearch] 🔓 ${asked} blocked in headless — retrying visible to establish cookies...\n`,
 			);
 			await killHeadlessChrome();
 			process.env.GREEDY_SEARCH_VISIBLE = "1";
@@ -830,19 +803,19 @@ async function main() {
 			let keepVisibleForHuman = false;
 			try {
 				const result = await runExtractor(
-					script,
+					asked,
 					query,
 					retryTab,
 					short,
-					null,
+					undefined,
 					locale,
 				);
 				logVisibleRecovery({
 					scope: "single",
 					phase: "success",
-					engines: [recoveryEngine],
+					engines: [asked],
 					result: {
-						engine: recoveryEngine,
+						engine: asked,
 						mode: result._envelope?.mode || null,
 						durationMs: result._envelope?.durationMs || null,
 						lastStage: result._envelope?.lastStage || null,
@@ -857,9 +830,9 @@ async function main() {
 				logVisibleRecovery({
 					scope: "single",
 					phase: "needs-human",
-					engines: [recoveryEngine],
+					engines: [asked],
 					result: {
-						engine: recoveryEngine,
+						engine: asked,
 						error: retryErr.message || String(retryErr),
 						envelope: retryErr.envelope || null,
 					},
@@ -872,7 +845,7 @@ async function main() {
 				// budget is exhausted.
 				const pollResult = await waitForChallengeCleared({
 					tab: retryTab,
-					engine: recoveryEngine,
+					engine: asked,
 				}).catch((pollErr) => ({
 					cleared: false,
 					reason: pollErr.message || String(pollErr),
@@ -880,23 +853,23 @@ async function main() {
 
 				if (pollResult.cleared) {
 					process.stderr.write(
-						`[greedysearch] 🔄 Auto-resuming ${recoveryEngine} extraction on the now-cleared tab...\n`,
+						`[greedysearch] 🔄 Auto-resuming ${asked} extraction on the now-cleared tab...\n`,
 					);
 					try {
 						const result = await runExtractor(
-							script,
+							asked,
 							query,
 							retryTab,
 							short,
-							null,
+							undefined,
 							locale,
 						);
 						logVisibleRecovery({
 							scope: "single",
 							phase: "success-after-poll",
-							engines: [recoveryEngine],
+							engines: [asked],
 							result: {
-								engine: recoveryEngine,
+								engine: asked,
 								mode: result._envelope?.mode || null,
 								durationMs: result._envelope?.durationMs || null,
 								lastStage: result._envelope?.lastStage || null,
@@ -924,7 +897,7 @@ async function main() {
 						query,
 						error: retryErr.message,
 						_needsHumanVerification: {
-							engines: [recoveryEngine],
+							engines: [asked],
 							message:
 								"Visible Chrome is open with the engine page loaded. Solve the Turnstile checkbox or other challenge to store cookies. Cookies persist for future runs.",
 						},
@@ -957,16 +930,6 @@ async function main() {
 		if (!alreadyLogged) process.stderr.write(`Error: ${message}\n`);
 		process.exit(1);
 	}
-}
-
-function pickTopSource(out) {
-	if (Array.isArray(out._sources) && out._sources.length > 0)
-		return out._sources[0];
-	for (const engine of ["perplexity", "google"]) {
-		const r = out[engine];
-		if (r?.sources?.length > 0) return r.sources[0];
-	}
-	return null;
 }
 
 /**

@@ -1,37 +1,25 @@
-// src/search/engines.mjs — Extractor runner
-//
-// Engine map lives in constants.mjs; this module re-exports it for
-// backward compatibility and provides the runExtractor() function.
+// src/search/run-extractor.mjs — Asks one engine, in a process of its own
 
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { endWithThisProcess } from "../utils/child.mjs";
-import { ENGINES, GREEDY_PROFILE_DIR } from "./constants.mjs";
-
-export { ENGINES };
+import { ENGINES } from "../engines.mjs";
+import { GREEDY_PROFILE_DIR } from "./constants.mjs";
 
 const __dir =
 	import.meta.dirname ||
 	new URL(".", import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1");
 
+/** @param {string} engine - its name in src/engines.mjs */
 export function runExtractor(
-	script,
+	engine,
 	query,
 	tabPrefix = null,
 	short = false,
-	timeoutMs = null,
+	timeoutMs = ENGINES[engine].timeLimitMs,
 	locale = null,
 ) {
-	// Gemini synthesis: 70s budget (45s stream + ~25s nav/settle overhead)
-	// ChatGPT can use a 30s in-page stream wait plus a 35s node-side fallback.
-	// Other engines: 60s budget
-	if (timeoutMs === null) {
-		timeoutMs = script.includes("chatgpt")
-				? 80000
-				: script.includes("gemini")
-					? 70000
-					: 60000;
-	}
+	const script = ENGINES[engine].extractor;
 	const extraArgs = [
 		...(tabPrefix ? ["--tab", tabPrefix] : []),
 		...(short ? ["--short"] : []),

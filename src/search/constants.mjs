@@ -4,6 +4,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import {
+	COUNCIL,
+	ENGINE_NAMES,
+	findEngine,
+	SYNTHESIZERS,
+} from "../engines.mjs";
 
 export const GREEDY_PORT = 9222;
 export const GREEDY_PROFILE_DIR = `${tmpdir().replaceAll("\\", "/")}/greedysearch-chrome-profile`;
@@ -15,17 +21,11 @@ export const VISIBLE_RECOVERY_LOG = `${tmpdir().replaceAll("\\", "/")}/greedysea
 // ── User config: ~/.pi/greedyconfig ────────────────────────────────────────
 // Users can override which engines participate in the "all" fan-out and which
 // engine performs optional synthesis.
-// Default engines: perplexity, google, chatgpt; synthesizer: gemini
+// By default that is the council in src/engines.mjs, with Gemini for synthesis.
 
 const CONFIG_DIR = join(homedir(), ".pi");
 const CONFIG_FILE = join(CONFIG_DIR, "greedyconfig");
 
-// Default engines that participate in the "all" fan-out for normal
-// (non-research) searches. Opt-in research/academic engines like
-// `semantic-scholar` are deliberately excluded — they belong in research
-// mode, not casual web search. Users who want them in normal `engine:all`
-// runs can add them via ~/.pi/greedyconfig (see ensureDefaultConfig()).
-export const DEFAULT_ENGINES = ["perplexity", "google", "chatgpt", "gemini"];
 export const DEFAULT_SYNTHESIZER = "gemini";
 
 function loadUserEngines() {
@@ -38,28 +38,29 @@ function loadUserEngines() {
 				config.engines.length > 0 &&
 				config.engines.every((e) => typeof e === "string")
 			) {
-				// Validate each engine exists in ENGINES. Unknown names are
-				// silently dropped — but at least once we tell the user about
-				// it so a typo in ~/.pi/greedyconfig doesn't quietly shrink
-				// the all-search fan-out.
-				const valid = config.engines.filter((e) => ENGINES[e]);
-				const invalid = config.engines.filter((e) => !ENGINES[e]);
+				// Aliases become the engine's own name, which results, progress
+				// and retries go by. Unknown names are left out, and said, so
+				// that a typo doesn't quietly shrink the council.
+				const valid = [
+					...new Set(config.engines.map(findEngine).filter(Boolean)),
+				];
+				const invalid = config.engines.filter((e) => !findEngine(e));
 				if (invalid.length > 0) {
 					process.stderr.write(
 						`[greedysearch] Warning: ignoring unknown engine(s) in ${CONFIG_FILE}: ${invalid.join(", ")}\n` +
-							`[greedysearch] Available engines: ${Object.keys(ENGINES).join(", ")}\n`,
+							`[greedysearch] Available engines: ${ENGINE_NAMES.join(", ")}\n`,
 					);
 				}
 				if (valid.length > 0) return valid;
 				process.stderr.write(
-					`[greedysearch] Warning: no valid engines in ${CONFIG_FILE}, falling back to defaults: ${DEFAULT_ENGINES.join(", ")}\n`,
+					`[greedysearch] Warning: no valid engines in ${CONFIG_FILE}, falling back to defaults: ${COUNCIL.join(", ")}\n`,
 				);
 			}
 		}
 	} catch {
 		// Ignore parse/read errors — fall through to default
 	}
-	return DEFAULT_ENGINES;
+	return COUNCIL;
 }
 
 function ensureDefaultConfig() {
@@ -69,7 +70,7 @@ function ensureDefaultConfig() {
 			writeFileSync(
 				CONFIG_FILE,
 				JSON.stringify(
-					{ engines: DEFAULT_ENGINES, synthesizer: DEFAULT_SYNTHESIZER },
+					{ engines: COUNCIL, synthesizer: DEFAULT_SYNTHESIZER },
 					null,
 					2,
 				) + "\n",
@@ -83,19 +84,17 @@ function ensureDefaultConfig() {
 
 ensureDefaultConfig();
 
-export const SUPPORTED_SYNTHESIZERS = ["gemini", "chatgpt"];
-
 function loadUserSynthesizer() {
 	try {
 		if (existsSync(CONFIG_FILE)) {
 			const raw = readFileSync(CONFIG_FILE, "utf8");
 			const config = JSON.parse(raw);
 			if (typeof config.synthesizer === "string") {
-				const normalized = config.synthesizer.toLowerCase();
-				if (SUPPORTED_SYNTHESIZERS.includes(normalized)) return normalized;
+				const engine = findEngine(config.synthesizer);
+				if (SYNTHESIZERS.includes(engine)) return engine;
 				process.stderr.write(
 					`[greedysearch] Warning: unknown synthesizer "${config.synthesizer}" in ${CONFIG_FILE}\n` +
-						`[greedysearch] Available synthesizers: ${SUPPORTED_SYNTHESIZERS.join(", ")}\n` +
+						`[greedysearch] Available synthesizers: ${SYNTHESIZERS.join(", ")}\n` +
 						`[greedysearch] Falling back to default: ${DEFAULT_SYNTHESIZER}\n`,
 				);
 			}
@@ -105,27 +104,6 @@ function loadUserSynthesizer() {
 	}
 	return DEFAULT_SYNTHESIZER;
 }
-
-export const ENGINE_DOMAINS = {
-	perplexity: "perplexity.ai",
-	"semantic-scholar": "semanticscholar.org",
-	semanticscholar: "semanticscholar.org",
-	s2: "semanticscholar.org",
-};
-
-export const ENGINES = {
-	perplexity: "perplexity.mjs",
-	p: "perplexity.mjs",
-	google: "google-ai.mjs",
-	g: "google-ai.mjs",
-	gemini: "gemini.mjs",
-	gem: "gemini.mjs",
-	chatgpt: "chatgpt.mjs",
-	gpt: "chatgpt.mjs",
-	"semantic-scholar": "semantic-scholar.mjs",
-	semanticscholar: "semantic-scholar.mjs",
-	s2: "semantic-scholar.mjs",
-};
 
 // ALL_ENGINES drives the "all" fan-out. Edit ~/.pi/greedyconfig to customize.
 export const ALL_ENGINES = loadUserEngines();

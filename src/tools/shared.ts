@@ -9,8 +9,8 @@ import type { ProgressUpdate, ToolResult } from "../types.js";
 
 export type { ProgressUpdate, ToolResult } from "../types.js";
 
-// Import and re-export ALL_ENGINES from constants.mjs so it's always in sync.
-// constants.mjs reads ~/.pi/greedyconfig for user overrides.
+import { ENGINE_NAMES } from "../engines.mjs";
+// Who "all" asks: constants.mjs reads the user's choice from ~/.pi/greedyconfig.
 import { ALL_ENGINES } from "../search/constants.mjs";
 export { ALL_ENGINES };
 
@@ -56,6 +56,14 @@ type TurnProgress = {
 	waiting: boolean;
 };
 
+const ANY_ENGINE = ENGINE_NAMES.join("|");
+const ENGINE_PROGRESS = new RegExp(
+	`^PROGRESS:(${ANY_ENGINE}):(done|error|needs-human)$`,
+);
+const ENGINE_STAGE = new RegExp(
+	`^\\[(${ANY_ENGINE})\\] stage: (.+) \\(\\+\\d+ms\\)$`,
+);
+
 /**
  * Runs a search and turns the CLI's stderr lines into progress updates.
  */
@@ -64,16 +72,13 @@ export async function runWithProgress(
 	signal?: AbortSignal,
 	onProgress?: (update: EngineProgress | TextProgress | TurnProgress) => void,
 ): Promise<SearchResult> {
-	// Match PROGRESS lines for any known engine.
-	const ENGINE_PROGRESS_RE =
-		/^PROGRESS:(perplexity|google|chatgpt|gemini|semantic-scholar|semanticscholar|s2):(done|error|needs-human)$/;
 	const onLine = (line: string) => {
 		const turnMatch = line.match(/^PROGRESS:turn:(wait|start)$/);
 		if (turnMatch && onProgress) {
 			onProgress({ type: "turn", waiting: turnMatch[1] === "wait" });
 		}
 		// Engine progress: any known engine
-		const engineMatch = line.match(ENGINE_PROGRESS_RE);
+		const engineMatch = line.match(ENGINE_PROGRESS);
 		if (engineMatch && onProgress) {
 			onProgress({
 				type: "engine",
@@ -107,9 +112,7 @@ export async function runWithProgress(
 			});
 		}
 		// Single-engine stage lines: "[perplexity] stage: nav (+563ms)"
-		const stageMatch = line.match(
-			/^\[(perplexity|google|chatgpt|gemini|semantic-scholar)\] stage: (.+) \(\+\d+ms\)$/,
-		);
+		const stageMatch = line.match(ENGINE_STAGE);
 		if (stageMatch && onProgress) {
 			onProgress({
 				type: "text",

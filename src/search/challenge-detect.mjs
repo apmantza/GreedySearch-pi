@@ -154,4 +154,3 @@ export async function waitForChallengeCleared({
 	};
 }
 
-export const CHALLENGE_ENGINES = Object.keys(ENGINE_SIGNALS);

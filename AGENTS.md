@@ -32,7 +32,7 @@ There is intentionally no Pi skill file; the package exposes only the `greedysea
 - The main extension entrypoint is `index.ts`.
 - Tool registration lives in `src/tools/greedy-search-handler.ts`.
 - CLI orchestration lives in `bin/search.mjs`.
-- Engine extractors live in `extractors/`.
+- Engine extractors live in `extractors/`; the one list of engines is `src/engines.mjs`.
 
 ## Dedicated Chrome only — never pollute main Chrome
 
@@ -354,23 +354,17 @@ Never match on English text (`innerText.includes("Sign in")`). Use:
 - DOM structure (`div.ProseMirror`, `textarea[name="prompt-textarea"]`)
 - OAuth endpoint URLs in `href` (`login.microsoftonline.com`)
 
-### 5. Register in two places
+### 5. Give it a row in `src/engines.mjs`
 
-1. `src/search/constants.mjs` — add to `ENGINES` (with aliases) and `ENGINE_DOMAINS`
-2. `bin/search.mjs` — add to `ENGINE_START_URLS` if it should be pre-seeded in `all` mode
+That table is the only list of engines: names, extractor, start page, time limits, whether `all` asks it (`inCouncil`), whether it is asked again in a visible Chrome when blocked (`retryVisible`), and whether it can combine the answers (`canSynthesize`). The tool's parameters, results and description, the CLI, progress lines and retries read it. It is loaded in the host's process, so it must import nothing and do nothing when loaded.
 
 ### 6. Headless fast-fail for anti-bot
 
 If the engine is Cloudflare-protected, add a snap/accessibility-tree check at the top of `extractAnswer` when `GREEDY_SEARCH_HEADLESS === "1"`. Fast-fail immediately (return error) so `search.mjs` can trigger visible recovery instead of burning the full timeout.
 
-### 7. Add to `HEADLESS_RECOVERY_ENGINES` if needed
-
-If the engine blocks headless and benefits from visible cookie caching, add it to `HEADLESS_RECOVERY_ENGINES` in `src/search/recovery.mjs`.
-
-### 8. Update docs
+### 7. Update docs
 
 - `README.md` and focused docs under `docs/` — engine list and behavior
-- `src/tools/greedy-search-handler.ts` — tool `description` and `engine` parameter schema
 - `CHANGELOG.md` — under `[Unreleased]`
 
 ## Extractor timeout budgets
