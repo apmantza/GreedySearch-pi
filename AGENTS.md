@@ -93,7 +93,7 @@ GREEDY_SEARCH_VISIBLE=1
 
 ## Research mode
 
-Research mode lives in `src/search/research.mjs` and is orchestrated from `bin/search.mjs` before the normal `engine === "all"` path.
+Research mode lives in `src/search/research.mjs` (the rounds) and `src/search/research/` (their steps), and is orchestrated from `bin/search.mjs` before the normal `engine === "all"` path.
 
 Usage:
 
@@ -114,7 +114,7 @@ Important behavior:
 - Research child searches are serialized even though fetch actions and other round work can run concurrently. Every search child is an `all` fan-out against the same Chrome; parallel children break foreground-sensitive engines, and one child's visible recovery can kill the Chrome another child is using.
 - Child-search stderr is intentionally filtered in `runFastAllSearch()` so page CSS/HTML cannot flood Pi output. Preserve `PROGRESS:*`, `[greedysearch]`, and extractor diagnostic lines only.
 - Social/login-wall sources are low-quality citations. `src/search/sources.mjs` applies a −20 `smartScore` penalty to `SOCIAL_HOSTS` entries (facebook, linkedin, x.com, etc.) AND a hard post-sort guardrail that pins all social sources below non-social ones. The composite score formula is `smartScore*3 + engineCount*5 + priority*2 + max(0, 7-rank)`. With the −20 penalty plus the hard guardrail, a social source cannot land as S1 even if it scores highly on every other axis.
-- Academic sources (arxiv.org, semanticscholar.org, doi.org) are first-class. `pickAcademicFetchTargets()` in `src/search/research.mjs` injects a `fetchUrl` action for the top academic source when `combinedSources` contains one and no round action is already a `fetchUrl`. This forces PDF/academic content to be fetched and synthesized.
+- Academic sources (arxiv.org, semanticscholar.org, doi.org) are first-class. `pickAcademicFetchTargets()` in `src/search/research/actions.mjs` injects a `fetchUrl` action for the top academic source when `combinedSources` contains one and no round action is already a `fetchUrl`. This forces PDF/academic content to be fetched and synthesized.
 - The open-question ledger is capped at `MAX_OPEN_FOLLOWUPS = 5` per round. Overflow "Discovered gap/follow-up" questions are auto-resolved with evidence rather than carried forward, keeping the floor check (`computeResearchFloor.requiredQuestions`) meaningful.
 - If Gemini under-plans fewer queries than requested breadth, deterministic fallback angles fill the breadth (official docs/GitHub, benchmarks/limitations, alternatives/use-cases, anti-bot/rendering caveats). Keep this so `breadth` remains meaningful.
 - Per-round learning failures should be captured in `_research.rounds[].learningError` instead of aborting the whole run.
