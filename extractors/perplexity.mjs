@@ -20,6 +20,7 @@ import {
 	handleError,
 	injectClipboardInterceptor,
 	jitter,
+	logStage,
 	outputJson,
 	parseArgs,
 	parseSourcesFromMarkdown,
@@ -34,6 +35,28 @@ import { SELECTORS } from "./selectors.mjs";
 
 const S = SELECTORS.perplexity;
 const GLOBAL_VAR = "__pplxClipboard";
+
+const SIGNUP_WALL_MESSAGE =
+	"Perplexity requires sign-in — anonymous queries are blocked by a signup wall from this network. Sign in once via /greedy-visible (or `node bin/visible.mjs`), then retry; the shared Chrome profile keeps the session for headless runs.";
+
+// Signup wall (2026-12): Perplexity gates anonymous queries behind an
+// account. The wall is on screen within ~1s of submitting — a visible
+// sign-in modal ("Sign in to continue using Perplexity" + Continue with
+// Google/Apple/email) over the session page, with the text "Sign up and
+// repeat your request." in place of an answer. Returns 'login-dialog' |
+// 'signup-wall-text' | ''. The dialog check keys on brand names
+// (Perplexity/Google/Apple), which survive locale changes.
+const SIGNUP_WALL_EXPR = `(() => {
+	const dlgs = Array.from(document.querySelectorAll('[role="dialog"], dialog'));
+	for (const d of dlgs) {
+		const r = d.getBoundingClientRect();
+		if (r.width <= 0 || r.height <= 0) continue;
+		const t = (d.getAttribute('aria-label') || '') + ' ' + (d.innerText || '');
+		if (/perplexity/i.test(t) && /google|apple/i.test(t)) return 'login-dialog';
+	}
+	if (/sign up and repeat your request/i.test(document.body?.innerText || '')) return 'signup-wall-text';
+	return '';
+})()`;
 
 // ============================================================================
 // Language-agnostic copy button finder
@@ -299,6 +322,7 @@ async function main() {
 		} catch {}
 
 		if (!onPerplexity) {
+			logStage(env, "nav", startTime);
 			await cdp(["nav", tab, "https://www.perplexity.ai/"], 20000);
 			// Wait for the React app to hydrate and make the input visible.
 			// In all-mode under CDP contention, the input element exists but
@@ -368,6 +392,7 @@ async function main() {
 			}
 		}
 		// Handle verification challenges (Cloudflare Turnstile, etc.)
+		logStage(env, "verification", startTime);
 		const verifyResult = await handleVerification(tab, cdp, 10000);
 		env.verificationResult = verifyResult;
 		if (verifyResult === "needs-human") {
@@ -405,6 +430,7 @@ async function main() {
 		// auto-clear the Turnstile checkbox from a fresh headless session. The
 		// downstream handleVerification() call will either click through or
 		// surface needs-human; let it run.
+		logStage(env, "input-wait", startTime);
 		const inputReady = await waitForSelector(tab, S.input, 15000, 400);
 		env.inputReady = inputReady;
 
@@ -416,6 +442,7 @@ async function main() {
 
 		await new Promise((r) => setTimeout(r, jitter(300)));
 
+		logStage(env, "type-and-submit", startTime);
 		await injectClipboardInterceptor(tab, GLOBAL_VAR);
 		await cdp(["click", tab, S.input]);
 		await new Promise((r) => setTimeout(r, jitter(400)));
@@ -479,13 +506,23 @@ async function main() {
 			})()`,
 		]);
 
-		await waitForStreamComplete(tab, {
+		logStage(env, "stream-wait", startTime);
+		const streamLen = await waitForStreamComplete(tab, {
 			timeout: 20000,
 			interval: 600,
 			stableRounds: 5,
 			minLength: 50,
 			selector: `Array.from(document.querySelectorAll('.prose, [class*="prose"]')).pop() || document.querySelector('[data-testid*="answer"], [class*="answer-content"], [class*="response-content"]') || document.body`,
+			abortExpr: `(${SIGNUP_WALL_EXPR}) !== ''`,
 		});
+		if (streamLen === -1) {
+			// Signup wall is on screen — no answer will stream, and the wall
+			// page's .prose stub ("Sign up and repeat your request." = 32
+			// chars) never reaches minLength, so without this abort the wait
+			// spins to its full 20s deadline before the wall is reported.
+			env.blockedBy = "login-required";
+			throw new Error(SIGNUP_WALL_MESSAGE);
+		}
 
 		// Detect Perplexity's free-search-limit wall. Shown as a [dialog]
 		// in the accessibility tree after hitting the rate limit. The wall
@@ -511,6 +548,7 @@ async function main() {
 			}
 		}
 
+		logStage(env, "extract", startTime);
 		const { answer, sources } = await extractAnswer(tab, env);
 
 		// Signup wall (2026-12): Perplexity gates anonymous queries behind an
@@ -526,28 +564,13 @@ async function main() {
 		// that merely mention signing up; the dialog check keys on brand
 		// names (Perplexity/Google/Apple), which survive locale changes.
 		const wallAnswer = answer.trim().toLowerCase().replace(/\.$/, "");
-		const loginDialog = await cdp([
-			"eval",
-			tab,
-			`(() => {
-				const dlgs = Array.from(document.querySelectorAll('[role="dialog"], dialog'));
-				for (const d of dlgs) {
-					const r = d.getBoundingClientRect();
-					if (r.width <= 0 || r.height <= 0) continue;
-					const t = (d.getAttribute('aria-label') || '') + ' ' + (d.innerText || '');
-					if (/perplexity/i.test(t) && /google|apple/i.test(t)) return 'login-dialog';
-				}
-				return '';
-			})()`,
-		]).catch(() => "");
+		const wallDom = await cdp(["eval", tab, SIGNUP_WALL_EXPR]).catch(() => "");
 		if (
 			wallAnswer === "sign up and repeat your request" ||
-			loginDialog === "login-dialog"
+			wallDom !== ""
 		) {
 			env.blockedBy = "login-required";
-			throw new Error(
-				"Perplexity requires sign-in — anonymous queries are blocked by a signup wall from this network. Sign in once via /greedy-visible (or `node bin/visible.mjs`), then retry; the shared Chrome profile keeps the session for headless runs.",
-			);
+			throw new Error(SIGNUP_WALL_MESSAGE);
 		}
 
 		if (!answer)
@@ -557,6 +580,7 @@ async function main() {
 			() => "",
 		);
 		env.durationMs = Date.now() - startTime;
+		logStage(env, "done", startTime);
 		outputJson({
 			query,
 			url: finalUrl,

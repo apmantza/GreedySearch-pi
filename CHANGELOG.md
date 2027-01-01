@@ -26,6 +26,8 @@
 
 ### Fixed
 
+- **Perplexity reports the signup wall in ~6s instead of ~28s** (`extractors/perplexity.mjs`, `extractors/common.mjs`) — after submit, `waitForStreamComplete` polled for 20s because the wall page's `.prose` stub ("Sign up and repeat your request." = 32 chars) never reaches `minLength: 50`, then extraction ran. `waitForStreamComplete` gained an optional `abortExpr` that ends the wait early (returns `-1`), and Perplexity passes its signup-wall detector (visible sign-in dialog naming Perplexity + Google/Apple, or the wall text in the DOM; verified live to be on screen within a second of submit). The extractor also logs `[perplexity] stage: … (+Nms)` timings like ChatGPT does.
+
 - **Single-engine CLI failures no longer print the error twice** (`bin/search.mjs`) — the extractor's `Error: …` line is already forwarded from child stderr, and the parent re-printed `Error: ${message}` where `message` was that same stderr, producing `Error: Error: …` (and duplicating stage lines). The parent now skips re-printing when the forwarded child message already carries the `Error:` line; tool callers see the error once.
 
 - **Perplexity's sign-in wall error is actionable** (`extractors/perplexity.mjs`, `docs/usage.md`) — the error now states that anonymous Perplexity queries are blocked by a signup wall from this network and how to fix it: sign in once via `/greedy-visible` (or `node bin/visible.mjs`), then retry; the shared Chrome profile keeps the session for headless runs. `engine: "all"` treats the wall as a non-fatal per-engine error and answers from the remaining engines. (`docs/usage.md` also notes that `semantic-scholar` is an academic-paper search, not general trivia.)

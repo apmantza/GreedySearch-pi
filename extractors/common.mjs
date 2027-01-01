@@ -803,7 +803,8 @@ export function jitter(ms) {
  * @param {number} [options.stableRounds=3] - Required stable rounds to consider complete
  * @param {string} [options.selector='document.body'] - Element to monitor (default: body)
  * @param {string} [options.isStreamingExpr] - JS expression that is truthy while streaming
- * @returns {Promise<number>} Final text length
+ * @param {string} [options.abortExpr] - JS expression that, when truthy, ends the wait early and returns -1
+ * @returns {Promise<number>} Final text length, or -1 when aborted via abortExpr
  */
 export async function waitForStreamComplete(tab, options = {}) {
 	const {
@@ -813,6 +814,7 @@ export async function waitForStreamComplete(tab, options = {}) {
 		selector = "document.body",
 		minLength = 0,
 		isStreamingExpr = "false",
+		abortExpr = "false",
 	} = options;
 
 	// Single self-contained eval — polling runs in the browser, no CDP chatter.
@@ -832,6 +834,8 @@ export async function waitForStreamComplete(tab, options = {}) {
 
 		function _poll() {
 			try {
+				// Early exit (e.g. a wall/dialog that means no answer will stream).
+				if (${abortExpr}) { resolve(-1); return; }
 				// Re-query DOM each tick — element may not exist at eval start
 				const el = ${selector};
 				const cur = el?.textContent?.length ?? 0;
@@ -865,6 +869,7 @@ export async function waitForStreamComplete(tab, options = {}) {
 	// This is ONE Runtime.evaluate call — the polling loop runs in the browser.
 	const lenStr = await cdp(["eval", tab, code], timeout + 10000);
 	const currentLen = parseInt(lenStr, 10) || 0;
+	if (currentLen === -1) return -1;
 
 	if (currentLen >= minLength) return currentLen;
 	throw new Error(`Generation did not stabilise within ${timeout}ms`);
