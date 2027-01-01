@@ -151,10 +151,11 @@ if (["", "all", "unit", "quick", "smoke", "synth"].includes(mode)) {
 
 	subsection("Cancelling a search stops its engines and leaves Chrome up");
 	{
-		// Recurrence: on Windows only the CLI was ended, and its extractors kept
-		// driving Chrome into the next search. The real runner, with a CLI that
-		// starts processes as the real one does: an extractor of its own, and
-		// Chrome through a launcher that ends.
+		// Recurrence: extractors outlived a cancelled search and kept driving Chrome
+		// into the next one. The real runner, with a CLI that starts processes as the
+		// real one does in research: a child search with an extractor of its own, and
+		// Chrome through a launcher that ends. On Windows ending the CLI is enough:
+		// Node ties a child to its parent there. This is what holds it to that.
 		const root = join(resultsDir, "cancel");
 		cpSync(join(__dir, "src"), join(root, "src"), { recursive: true });
 		mkdirSync(join(root, "bin"));
@@ -164,8 +165,9 @@ if (["", "all", "unit", "quick", "smoke", "synth"].includes(mode)) {
 const idle = "setTimeout(() => {}, 60000)";
 const launcher = \`const p = require("child_process").spawn(process.execPath, ["-e", "\${idle}"], { detached: true, stdio: "ignore" }); p.unref(); console.log(p.pid);\`;
 const chrome = Number(spawnSync(process.execPath, ["-e", launcher], { encoding: "utf8" }).stdout);
-const extractor = spawn(process.execPath, ["-e", idle], { stdio: "pipe" }).pid;
-console.error(JSON.stringify({ chrome, extractor }));
+const child = \`console.log(require("child_process").spawn(process.execPath, ["-e", "\${idle}"], { stdio: "pipe" }).pid); \${idle}\`;
+const search = spawn(process.execPath, ["-e", child], { stdio: "pipe" });
+search.stdout.once("data", (pid) => console.error(JSON.stringify({ chrome, search: search.pid, extractor: Number(pid) })));
 setTimeout(() => {}, 60000);
 `,
 		);
@@ -193,11 +195,12 @@ setTimeout(() => {}, 60000);
 			},
 		);
 		const deadline = Date.now() + 5000;
-		while (alive(pids.extractor) && Date.now() < deadline)
+		while ((alive(pids.search) || alive(pids.extractor)) && Date.now() < deadline)
 			await new Promise((resolve) => setTimeout(resolve, 50));
 		const check = (ok, label) => (ok ? passMsg(label) : failMsg(label));
 		check(result.error?.code === "aborted", "cancel: the search says it was aborted");
-		check(pids.extractor > 0 && !alive(pids.extractor), "cancel: the engine's process is gone");
+		check(pids.search > 0 && !alive(pids.search), "cancel: the child search is gone");
+		check(pids.extractor > 0 && !alive(pids.extractor), "cancel: its extractor is gone");
 		check(pids.chrome > 0 && alive(pids.chrome), "cancel: Chrome is still up");
 		for (const pid of Object.values(pids)) if (alive(pid)) process.kill(pid);
 	}
