@@ -1600,6 +1600,90 @@ trailing note`);
 		);
 	}
 
+	// Gemini: both page layouts Google serves. On 2027-01-01 a redesign reached
+	// some page loads, and every research run and combined answer that met it
+	// failed with "Element not found: rich-textarea .ql-editor".
+	{
+		const assert = (ok, name, detail = "") =>
+			ok ? passMsg(name) : failMsg(`${name} ${detail}`);
+		const { JSDOM } = await import("jsdom");
+		const { FIND_COPY_BUTTON, IS_WRITING, READ_ANSWER } = await import(
+			"./extractors/gemini-page.mjs"
+		);
+		const { SELECTORS } = await import("./extractors/selectors.mjs");
+		const icon = (name) => `<mat-icon data-mat-icon-name="${name}"></mat-icon>`;
+		const span = (name) => `<span aria-hidden="true">${name}</span>`;
+		const answer =
+			'<p>Paris, see <a href="https://a.example/x">A  site</a></p>';
+		const layouts = {
+			old: {
+				input: '<rich-textarea><div class="ql-editor"></div></rich-textarea>',
+				question: `<user-query-content>Q<button id="q">${icon("copy")}</button></user-query-content>`,
+				empty: "<model-response></model-response>",
+				writing:
+					'<model-response>Gemini said<message-content><div aria-busy="true">Par</div></message-content></model-response>',
+				done: `<model-response>Gemini said<message-content><div aria-busy="false">${answer}</div><code-block><button id="code">${icon("copy")}</button></code-block></message-content><button id="answer">${icon("copy")}</button></model-response>`,
+				stop: "",
+			},
+			new: {
+				input: '<div data-test-id="prompt-input" contenteditable="true"></div>',
+				question: `<div data-test-id="user-query">Q<button id="q">${span("content_copy")}</button></div>`,
+				empty: '<section data-test-id="model-response"></section>',
+				writing:
+					'<section data-test-id="model-response"><div><p>Par</p></div></section>',
+				done: `<section data-test-id="model-response"><div>${answer}<div><button id="code">${span("content_copy")}</button><pre></pre></div></div><div role="toolbar"><button id="answer">${span("content_copy")}</button><button>${span("more_horiz")}</button></div></section>`,
+				stop: '<button data-test-id="stop-button"></button>',
+			},
+		};
+		for (const [name, page] of Object.entries(layouts)) {
+			const look = (...parts) => {
+				const { window } = new JSDOM(parts.join(""), {
+					runScripts: "outside-only",
+				});
+				return {
+					has: (selector) => !!window.document.querySelector(selector),
+					text: window.eval(`${READ_ANSWER}.text`),
+					links: JSON.parse(
+						window.eval(`JSON.stringify(${READ_ANSWER}.links)`),
+					),
+					writing: window.eval(IS_WRITING),
+					copies: window.eval(`${FIND_COPY_BUTTON}?.id`),
+				};
+			};
+			const before = look(page.input);
+			const empty = look(page.question, page.empty, page.stop);
+			const writing = look(page.question, page.writing, page.stop);
+			const done = look(page.question, page.done);
+			assert(
+				before.has(SELECTORS.gemini.input) && before.text === "",
+				`Gemini, ${name} layout: finds the input box`,
+			);
+			assert(
+				empty.text === "" && writing.text === "Par" && writing.writing,
+				`Gemini, ${name} layout: knows when the answer is still being written`,
+				JSON.stringify({ empty, writing }),
+			);
+			assert(
+				done.text.startsWith("Paris, see") &&
+					!done.text.includes("more_horiz") &&
+					!done.text.includes("Gemini said") &&
+					!done.writing,
+				`Gemini, ${name} layout: reads the finished answer only`,
+				done.text,
+			);
+			assert(
+				done.links[0]?.url === "https://a.example/x" &&
+					done.links[0].title === "A site",
+				`Gemini, ${name} layout: keeps the answer's links`,
+			);
+			assert(
+				writing.copies === undefined && done.copies === "answer",
+				`Gemini, ${name} layout: copies the answer, not the question or a code block`,
+				`${writing.copies} ${done.copies}`,
+			);
+		}
+	}
+
 	// Recurrence: the 2027-01 grounded research run discarded Gemini's whole
 	// cited report because this claim contained unescaped nested quotes.
 	const parsedQuotedJson = parseStructuredJson(`BEGIN_JSON

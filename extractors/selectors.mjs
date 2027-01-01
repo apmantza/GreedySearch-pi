@@ -35,7 +35,10 @@ export const SELECTORS = {
 	// Gemini (gemini.google.com/app)
 	// ──────────────────────────────────────────────
 	gemini: {
-		input: "rich-textarea .ql-editor",
+		// Two layouts are live at once; see gemini-page.mjs.
+		input: 'rich-textarea .ql-editor, [data-test-id="prompt-input"]',
+		response: 'model-response, [data-test-id="model-response"]',
+		stopButton: '[data-test-id="stop-button"]',
 		// Language-agnostic: use Material icon data attributes (work across locales)
 		copyButton: 'button:has(mat-icon[data-mat-icon-name="copy"])',
 		sendButton:
