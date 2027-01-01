@@ -1,8 +1,8 @@
 # Source Fetching
 
 For `engine: "all"`, GreedySearch ranks discovered sources and fetches top source
-content by default. `synthesize: true` then asks the configured synthesizer to
-combine engine answers with fetched evidence.
+content by default. The configured synthesizer then combines the engine answers
+with the fetched evidence, unless `synthesize: false`.
 
 ## Supported Sources
 

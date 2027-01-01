@@ -16,10 +16,13 @@
 export const TOOL_NAME = "greedysearch";
 
 export const TOOL_DESCRIPTION =
-	'Searches the live web via Perplexity, Google AI, ChatGPT, and Gemini (no API keys), with opt-in Semantic Scholar. engine="all" fans out to the configured engines and fetches top sources; synthesize adds a synthesis pass; depth="research" runs an iterative, cited research bundle.';
+	"Ask a council of AIs for a second opinion. Puts your question to Perplexity, Google AI, ChatGPT and Gemini (no API keys) and returns one combined answer, where they agree or differ, each one's own answer, and their sources. " +
+	"Use it for decisions, comparisons, and checking a claim or a plan; takes about a minute. " +
+	'For a hard question, depth="research" has them go several rounds over the gaps and returns a cited report; takes several minutes. ' +
+	"This is not web search: do not use it to find a page or look up a simple fact. Agreement is not proof, as they may share sources.";
 
 export const TOOL_PROMPT_SNIPPET =
-	"Multi-engine AI web search with streaming progress";
+	"Ask a council of AIs for a second opinion, or for cited research";
 
 // Canonical engine names, in fan-out order. test.mjs checks each against the
 // runtime registry (ENGINES in src/search/constants.mjs).
@@ -81,7 +84,7 @@ export const OUTPUT_SCHEMA = open(
 				error: TEXT,
 			}),
 			description:
-				"With synthesize or research: one answer, citing [S1] by the ids in _sources",
+				"The combined answer, citing [S1] by the ids in _sources, and where the engines agree and differ",
 		},
 		_sources: {
 			...listOf(
@@ -157,20 +160,21 @@ export const TOOL_PARAMS = {
 		kind: "string",
 		flag: null,
 		required: true,
-		desc: "The search query",
+		desc: "The question, with the context needed to answer it. They see nothing else.",
 	},
 	engine: {
 		kind: "enum",
 		flag: null,
 		enum: ENGINE_ENUM,
-		desc: `Engine: all (default) or ${ENGINES_TEXT_SHORT}. all fans out to the configured engines and fetches sources. Fan-out/aliases: ~/.pi/greedyconfig.`,
+		desc: `Who to ask: all (default) or one of ${ENGINES_TEXT_SHORT}. all asks the configured engines and fetches their sources. semantic-scholar is no AI: it finds academic papers. Fan-out/aliases: ~/.pi/greedyconfig.`,
 		toolDefault: "all",
 	},
 	synthesize: {
 		kind: "boolean",
 		flag: "--synthesize",
-		desc: "With engine=all: synthesize the multi-engine results and fetched sources.",
-		toolDefault: false,
+		desc: "With engine=all: combine the answers and sources into one, saying where they agree and differ. false returns the separate answers, sooner.",
+		cliDesc: "With engine=all: combine the answers and fetched sources into one",
+		toolDefault: true,
 	},
 	depth: {
 		kind: "enum",

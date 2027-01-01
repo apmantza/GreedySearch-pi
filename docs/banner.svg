@@ -58,7 +58,7 @@
 
   <!-- ===== TAGLINE ===== -->
   <text x="240" y="280" font-family="'Segoe UI', -apple-system, system-ui, sans-serif" font-size="20" font-weight="400" fill="#8b949e" letter-spacing="0.3">
-    Multi-engine AI search via browser automation.
+    Ask a council of AIs for a second opinion.
   </text>
 
   <!-- ===== ENGINE PILLS ===== -->
@@ -71,7 +71,7 @@
     <!-- Bing -->
     <rect x="130" y="0" width="115" height="30" rx="15" fill="#00a4ef" opacity="0.12"/>
     <rect x="130" y="0" width="115" height="30" rx="15" fill="none" stroke="#00a4ef" stroke-width="1" opacity="0.3"/>
-    <text x="187" y="20" font-family="'Segoe UI', -apple-system, system-ui, sans-serif" font-size="13" font-weight="600" fill="#00a4ef" text-anchor="middle">Bing Copilot</text>
+    <text x="187" y="20" font-family="'Segoe UI', -apple-system, system-ui, sans-serif" font-size="13" font-weight="600" fill="#00a4ef" text-anchor="middle">ChatGPT</text>
 
     <!-- Google AI -->
     <rect x="260" y="0" width="115" height="30" rx="15" fill="#fbbc04" opacity="0.12"/>

@@ -4,16 +4,27 @@
 
 # GreedySearch for Pi
 
-GreedySearch registers the `greedysearch` tool for Pi: headless-first,
-no-API-key AI/web search through a dedicated Chrome profile.
+**Ask a council of AIs.** The `greedysearch` tool puts your agent's question to
+Perplexity, Google AI, ChatGPT and Gemini, and returns one combined answer, where
+they agree or differ, and their sources. No API keys: it uses a Chrome profile of
+its own.
+
+Sparta had its *gerousia*, a council of elders that advised while others decided.
+This is one for your agent.
+
+**This is not web search.** Use it for decisions, comparisons, and checking a claim
+or a plan. Do not use it to find a page or look up a simple fact. Agreement is not
+proof either, as the engines may have read the same pages.
 
 ## What It Does
 
-- Multi-engine search across Perplexity, Google AI, ChatGPT, and Gemini
-- Source-grounded `engine: "all"` results with fetched source content
-- Optional synthesis over engine answers and fetched sources
-- Iterative `depth: "research"` runs with citation audit and research bundles
-- Visible Chrome fallback for login/captcha/cookie setup when needed
+- **A round of opinions** (the default, about a minute) — each engine's answer,
+  one combined answer, where they agree and differ, and the sources' full text
+- **Deep research** (`depth: "research"`, several minutes) — the council goes
+  several rounds over the gaps in its answers, then writes a cited report with its
+  citations checked
+- **One engine** (`engine: "perplexity"`) — when you want a particular one
+- Runs headless, and opens a visible Chrome when a login or a check needs you
 
 ## Install
 
@@ -30,8 +41,8 @@ pi install git:github.com/apmantza/GreedySearch-pi
 ## Quick Usage
 
 ```js
-greedysearch({ query: "React 19 changes" });
-greedysearch({ query: "React 19 changes", synthesize: true });
+greedysearch({ query: "Prisma or Drizzle for a small team on Postgres?" });
+greedysearch({ query: "Is WAL mode safe on a network drive?", synthesize: false });
 greedysearch({ query: "Prisma vs Drizzle", engine: "perplexity" });
 greedysearch({
   query: "Evaluate browser automation options for AI agents",
