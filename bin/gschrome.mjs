@@ -200,6 +200,7 @@ async function cmdLaunch(mode) {
 			return;
 		}
 	}
+	proc.kill("SIGKILL"); // it would hold the profile, and no other Chrome could start
 	console.error("Timeout — Chrome did not become ready.");
 	process.exit(1);
 }

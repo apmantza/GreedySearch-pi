@@ -292,6 +292,9 @@ function main() {
 		});
 	});
 	rl.on("close", () => process.exit(0));
+	// A signal ends Node without its "exit" event, where runSearch stops a search that runs.
+	for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"])
+		process.on(signal, () => process.exit(0));
 	process.on("uncaughtException", (e) => {
 		log("Uncaught exception:", e?.stack || String(e));
 	});

@@ -38,6 +38,12 @@
 
 ### Fixed
 
+- **ChatGPT says at once when it wants a sign-in** (`extractors/chatgpt.mjs`, `extractors/chatgpt-page.mjs`) — at times it refuses signed-out questions, probably after too many free answers. That took 50 seconds, ended in "anonymous response did not render" and started a visible retry that could not help. Now it is a "requires sign-in" error right away, as for Perplexity. A page without an input box crashed the extractor and now gets its visible retry.
+
+- **A Chrome that does not start is stopped** (`bin/launch.mjs`, `bin/launch-visible.mjs`, `bin/gschrome.mjs`) — it stayed behind on the shared profile, and the next search could not start one. On Linux with Wayland this happened whenever a visible retry met a locked screen.
+
+- **A killed MCP server takes its search with it** (`bin/mcp.mjs`) — it already did when its client closed the connection, but not when ended by a signal.
+
 - **Research without a report says so** (`src/search-bin.mjs`, `src/search/research/report.mjs`, `src/search/simple-research.mjs`) — when Gemini failed through a whole run, the tool still said `ok` and gave "no structured learnings were extracted" as the answer. It now fails with the reason in `error`, and keeps the sources it found. If the rounds learned something, that is still the answer.
 - **Gemini works on its redesigned page** (`extractors/gemini-page.mjs`, `extractors/gemini.mjs`, `extractors/selectors.mjs`) — Google is rolling out a new Gemini page, and some page loads get it. Those failed with "Element not found: rich-textarea .ql-editor", which also left combined answers and research reports empty, since Gemini writes them. Both pages now work.
 

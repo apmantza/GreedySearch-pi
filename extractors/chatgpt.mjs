@@ -9,6 +9,7 @@
 // Output (stdout): JSON { answer, sources, query, url }
 // Errors go to stderr only — stdout is always clean JSON for piping.
 
+import { ANONYMOUS_ANSWER, waitForAnonymousAnswer } from "./chatgpt-page.mjs";
 import {
 	buildEnvelope,
 	cdp,
@@ -43,23 +44,9 @@ const PROSE_SELECTOR = "div.ProseMirror";
 const LANDING_TEXTAREA_SELECTOR = 'textarea[name="prompt"]';
 const SEND_SELECTOR = 'button[data-testid="send-button"]';
 const LANDING_SEND_SELECTOR = 'button[aria-label="Send message"]';
+const SIGN_IN_ERROR =
+	"ChatGPT requires sign-in — it is not answering signed-out questions right now, possibly because of a limit on free answers. Sign in once via /greedy-visible (or `node bin/visible.mjs`), which the shared Chrome profile remembers, or try again later.";
 const COPY_SELECTOR = 'button[data-testid="copy-turn-action-button"]';
-
-// Anonymous-chat response locator. The anonymous /uc/ surface renders the
-// conversation as a list of semantic turns: <li data-message-role="user">
-// for the query and <li data-message-role="assistant"
-// data-message-complete> for the response (complete once streaming
-// finishes). The old prose-marker slicing ("ChatGPT said:" / "You said:"
-// literal labels) rotted when ChatGPT dropped those labels from the UI
-// (2026-12); role attributes are locale-proof and whitespace-proof. A
-// legacy `[data-message-author-role]` fallback keeps the extractor working
-// against a signed-in-style DOM.
-const CHATGPT_ANON_ASSISTANT_EXPR = `(() => {
-	const lis = document.querySelectorAll('li[data-message-role="assistant"]');
-	if (lis.length) return lis[lis.length - 1];
-	const legacy = document.querySelectorAll('[data-message-author-role="assistant"]');
-	return legacy.length ? legacy[legacy.length - 1] : null;
-})()`;
 
 const CHATGPT_RESPONSE_SELECTOR = String.raw`(() => {
 	const all = document.querySelectorAll('[data-message-author-role]');
@@ -217,41 +204,8 @@ async function waitForAnonymousResponse(tab, timeoutMs = 50000) {
 			foregroundInFlight = false;
 		});
 	}, 4000);
-	const expr = `
-		new Promise((resolve) => {
-			const _deadline = Date.now() + ${timeoutMs};
-			let _last = '';
-			let _stable = 0;
-			function _assistantEl() {
-				return (${CHATGPT_ANON_ASSISTANT_EXPR});
-			}
-			function _poll() {
-				try {
-					const el = _assistantEl();
-					const txt = el ? (el.innerText || '').trim() : '';
-					const complete = el ? el.hasAttribute('data-message-complete') : false;
-					const stopBtn = !!document.querySelector('button[aria-label="Stop generating"], button[data-testid="stop-button"]');
-					if (txt && !stopBtn && (complete || txt === _last)) {
-						_stable++;
-						if (_stable >= 2) {
-							resolve({ done: true, length: txt.length, body: txt });
-							return;
-						}
-					} else {
-						_stable = 0;
-					}
-					_last = txt;
-					if (Date.now() < _deadline) setTimeout(_poll, 600);
-					else resolve({ done: !!txt, length: txt.length, body: txt, reason: txt ? 'deadline-with-text' : 'no-response' });
-				} catch (_) {
-					resolve({ done: false, reason: 'poll-error', length: 0 });
-				}
-			}
-			_poll();
-		})
-	`;
 	try {
-		const raw = await cdp(["eval", tab, expr], timeoutMs + 5000);
+		const raw = await cdp(["eval", tab, waitForAnonymousAnswer(timeoutMs)], timeoutMs + 5000);
 		try {
 			return JSON.parse(raw);
 		} catch {
@@ -275,7 +229,7 @@ async function extractAnswerAnonymous(tab) {
 		"eval",
 		tab,
 		`(() => {
-			const el = (${CHATGPT_ANON_ASSISTANT_EXPR});
+			const el = (${ANONYMOUS_ANSWER});
 			if (!el) return JSON.stringify({ answer: '', sources: [], skipped: 'no-assistant-turn' });
 			const answer = (el.innerText || '').trim();
 			return JSON.stringify({ answer, sources: [], skipped: answer ? null : 'empty' });
@@ -615,17 +569,6 @@ async function main() {
 		env.inputReady = inputReady;
 		env.usedLandingInput = usedLandingInput;
 		if (!inputReady) {
-			const bodyText = await cdp([
-				"eval",
-				tab,
-				`document.body?.innerText || ''`,
-			]).catch(() => "");
-			if (LOGIN_WALL_PATTERN.test(bodyText)) {
-				env.blockedBy = "login-required";
-				throw new Error(
-					"ChatGPT requires sign-in — please sign in in the visible browser window",
-				);
-			}
 			throw new Error(
 				"ChatGPT input not found — page may be blocked or in unexpected state",
 			);
@@ -658,6 +601,10 @@ async function main() {
 				anonResult = { done: false, reason: "wait-error", length: 0 };
 			}
 			env.assistantTextLen = anonResult?.length || 0;
+			if (anonResult?.reason === "login-required") {
+				env.blockedBy = "login-required";
+				throw new Error(SIGN_IN_ERROR);
+			}
 			logStage(env, "extract", startTime);
 			const extracted = await extractAnswerAnonymous(tab);
 			env.fallbackUsed = extracted.answer ? "anonymous-dom" : null;
