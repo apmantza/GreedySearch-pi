@@ -24,7 +24,7 @@ The curated changelog entry is the source of truth for GitHub release notes.
    ```bash
    npm run check:lockfile
    npm run lint
-   node test.mjs unit
+   npm test
    ```
 
 5. Commit and push to `master`.

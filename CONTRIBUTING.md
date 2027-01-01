@@ -18,11 +18,11 @@ design goals, and runtime conventions.
 git clone https://github.com/apmantza/GreedySearch-pi
 cd GreedySearch-pi
 npm install
-npm test unit
+npm test
 ```
 
-Node.js 20.11.0+ and a working Chrome install are required for the full
-test suite. `npm test unit` runs without Chrome.
+The extension runs on Node.js 20.11.0+; its tests need Node.js 22+. `npm test`
+runs without Chrome, `npm run test:live` asks the real engines.
 
 ## Code style
 
@@ -93,11 +93,10 @@ formatter. Engines are wired in three places:
      same `ENGINES` map.
 
 5. **Tests**:
-   - Add a unit test in `test.mjs` (search for `research config` /
-     `synthesizer` for the current pattern).
-   - Add a live smoke check in the AGENTS.md “Useful live smoke
-     checks” section so future agents can re-verify the extractor
-     after selector breakage.
+   - Add what can be checked without the site to the matching file in
+     `tests/`; `tests/gemini-page.test.mjs` shows how to check page markup.
+   - Add a question to `tests/live/search.test.mjs`, so that a change to
+     the site is noticed.
 
 6. **Docs**:
    - Add an `[Unreleased]` entry to `CHANGELOG.md`.
@@ -106,7 +105,7 @@ formatter. Engines are wired in three places:
 
 ## PR checklist
 
-- [ ] `npm test unit` passes (80+ tests).
+- [ ] `npm test` passes.
 - [ ] At least one live smoke run (visible or headless) per
       `AGENTS.md` → “Useful live smoke checks”.
 - [ ] `lens_diagnostics` on changed files: no new warnings beyond

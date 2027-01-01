@@ -18,13 +18,8 @@
 		"access": "public"
 	},
 	"scripts": {
-		"test": "node test.mjs",
-		"test:unit": "node test.mjs unit",
-		"test:quick": "node test.mjs quick",
-		"test:smoke": "node test.mjs smoke",
-		"test:bash": "./test.sh",
-		"test:bash:quick": "./test.sh quick",
-		"test:bash:smoke": "./test.sh smoke",
+		"test": "node --test \"tests/*.test.mjs\"",
+		"test:live": "node --test --test-concurrency=1 \"tests/live/*.test.mjs\"",
 		"mcp": "node bin/mcp.mjs",
 		"stealth-check": "node scripts/stealth-check.mjs",
 		"stealth:check": "node scripts/stealth-check.mjs",
@@ -37,15 +32,13 @@
 		"changelog:release": "node scripts/changelog-release.mjs",
 		"changelog:extract": "node scripts/changelog-extract.mjs",
 		"release:backfill-notes": "node scripts/backfill-github-releases.mjs",
-		"test:pi-roam": "node scripts/test-pi-roam-plugin.mjs",
-		"test:pi-roam:manifest": "node --test tests/pi-roam-plugin.test.mjs"
+		"test:pi-roam": "node scripts/test-pi-roam-plugin.mjs"
 	},
 	"engines": {
 		"node": ">=20.11.0"
 	},
 	"files": [
 		"index.ts",
-		"test.mjs",
 		"bin/",
 		"src/",
 		"extractors/",

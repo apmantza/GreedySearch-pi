@@ -116,7 +116,7 @@ jobs:
         run: npm ci --no-audit --no-fund --ignore-scripts
 
       - name: Run unit tests
-        run: node test.mjs unit
+        run: npm test
 
       - name: Verify extension loads via jiti (catches missing deps)
         shell: bash
@@ -155,6 +155,3 @@ jobs:
 
       - name: Check and test the packed plugin in Pi Roam
         run: npm run test:pi-roam
-
-      - name: Check the plugin manifest
-        run: npm run test:pi-roam:manifest

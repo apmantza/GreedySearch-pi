@@ -20,7 +20,7 @@ function timeoutMs() {
 /**
  * Stops the CLI and its extractors. Chrome is in a group of its own and stays up.
  * On Windows ending the CLI is enough, since Node's children end with it there;
- * elsewhere they outlive it, so the whole group is signalled. test.mjs checks both.
+ * elsewhere they outlive it, so the whole group is signalled. tests/stopping.test.mjs checks both.
  */
 function stopAll(proc) {
 	if (process.platform === "win32" || proc.pid === undefined) {

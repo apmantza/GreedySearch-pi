@@ -24,7 +24,7 @@ export const TOOL_DESCRIPTION =
 export const TOOL_PROMPT_SNIPPET =
 	"Ask a council of AIs for a second opinion, or for cited research";
 
-// Canonical engine names, in fan-out order. test.mjs checks each against the
+// Canonical engine names, in fan-out order. tests/tool-call.test.mjs checks each against the
 // runtime registry (ENGINES in src/search/constants.mjs).
 export const CANONICAL_ENGINES = [
 	"perplexity",
