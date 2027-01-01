@@ -6,6 +6,7 @@
 
 import { spawn } from "node:child_process";
 import { join } from "node:path";
+import { endWithThisProcess } from "../utils/child.mjs";
 import { GREEDY_PROFILE_DIR, SUPPORTED_SYNTHESIZERS } from "./constants.mjs";
 import {
 	buildSynthesisPrompt,
@@ -71,13 +72,15 @@ export async function runSynthesisPrompt(
 			childEnv.GREEDY_SEARCH_VISIBLE = "1";
 			childEnv.GREEDY_SEARCH_ALWAYS_VISIBLE = "1";
 		}
-		const proc = spawn(
-			process.execPath,
-			[join(__dir, "..", "..", "extractors", script), "--stdin", ...extraArgs],
-			{
-				stdio: ["pipe", "pipe", "pipe"],
-				env: childEnv,
-			},
+		const proc = endWithThisProcess(
+			spawn(
+				process.execPath,
+				[join(__dir, "..", "..", "extractors", script), "--stdin", ...extraArgs],
+				{
+					stdio: ["pipe", "pipe", "pipe"],
+					env: childEnv,
+				},
+			),
 		);
 		// Pipe prompts via stdin to avoid leaking them in process tables.
 		proc.stdin.write(prompt);

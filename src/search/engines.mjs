@@ -5,6 +5,7 @@
 
 import { spawn } from "node:child_process";
 import { join } from "node:path";
+import { endWithThisProcess } from "../utils/child.mjs";
 import { ENGINES, GREEDY_PROFILE_DIR } from "./constants.mjs";
 
 export { ENGINES };
@@ -37,13 +38,15 @@ export function runExtractor(
 		...(locale ? ["--locale", locale] : []),
 	];
 	return new Promise((resolve, reject) => {
-		const proc = spawn(
-			process.execPath,
-			[join(__dir, "..", "..", "extractors", script), "--stdin", ...extraArgs],
-			{
-				stdio: ["pipe", "pipe", "pipe"],
-				env: { ...process.env, CDP_PROFILE_DIR: GREEDY_PROFILE_DIR },
-			},
+		const proc = endWithThisProcess(
+			spawn(
+				process.execPath,
+				[join(__dir, "..", "..", "extractors", script), "--stdin", ...extraArgs],
+				{
+					stdio: ["pipe", "pipe", "pipe"],
+					env: { ...process.env, CDP_PROFILE_DIR: GREEDY_PROFILE_DIR },
+				},
+			),
 		);
 		// Pipe query via stdin to avoid leaking it in process table command-line
 		proc.stdin.write(query);
