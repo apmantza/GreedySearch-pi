@@ -36,7 +36,7 @@ const unanswered = {
 		google: { query, url: "https://g.test/", answer: "yes", sources: [{ url: "https://a.test/", title: "A" }] },
 		gemini: { error: "timed out" },
 		_sources: [{ id: "S1", canonicalUrl: "https://a.test/", title: "A", domain: "a.test", engines: ["google"], fetch: { ok: true, status: null, snippet: "a" } }],
-		_fetchedSources: [{ id: "S1", contentPath: "/tmp/s1.md" }],
+		_fetchedSources: [{ id: "S1", contentPath: "s1.md" }],
 		_synthesis: { answer: "Yes [S1].", agreement: { level: "high", summary: "" }, claims: [{ claim: "Yes", support: "strong", sourceIds: ["S1"] }] },
 	},
 	"needs a person": { query, error: "blocked", _needsHumanVerification: { engines: ["chatgpt"], message: "Solve it." } },

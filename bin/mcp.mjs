@@ -81,6 +81,16 @@ const TOOLS = [
 // (src/formatters/results.ts) to keep this a dependency-free, pure-.mjs
 // server. Produces a compact human-readable summary; full structured data
 // is still returned as JSON alongside it.
+/** Merged sources have a canonicalUrl, an engine's own a url. */
+function sourceLines(sources, max) {
+	if (!Array.isArray(sources) || sources.length === 0) return [];
+	const links = sources.slice(0, max).map((source) => {
+		const url = source.canonicalUrl ?? source.url;
+		return `- [${source.title || url}](${url})`;
+	});
+	return ["\nSources:", ...links];
+}
+
 function formatSummary(data) {
 	const lines = [];
 	const needsHuman = data._needsHumanVerification;
@@ -102,26 +112,14 @@ function formatSummary(data) {
 	const synthesis = data._synthesis;
 	if (synthesis?.answer) {
 		lines.push(String(synthesis.answer));
-		const sources = Array.isArray(data._sources) ? data._sources : [];
-		if (sources.length > 0) {
-			lines.push("\nSources:");
-			for (const s of sources.slice(0, 8)) {
-				lines.push(`- [${s.title || s.canonicalUrl}](${s.canonicalUrl})`);
-			}
-		}
+		lines.push(...sourceLines(data._sources, 8));
 		return lines.join("\n").trim();
 	}
 
 	// Single-engine results are flat: {query, url, answer, sources, ...}.
 	if (typeof data.answer === "string") {
 		lines.push(data.answer);
-		const sources = Array.isArray(data.sources) ? data.sources : [];
-		if (sources.length > 0) {
-			lines.push("\nSources:");
-			for (const s of sources.slice(0, 8)) {
-				lines.push(`- [${s.title || s.url}](${s.url})`);
-			}
-		}
+		lines.push(...sourceLines(data.sources, 8));
 		return lines.join("\n").trim();
 	}
 
@@ -139,13 +137,7 @@ function formatSummary(data) {
 			continue;
 		}
 		if (eng.answer) lines.push(String(eng.answer));
-		const sources = Array.isArray(eng.sources) ? eng.sources : [];
-		if (sources.length > 0) {
-			lines.push("\nSources:");
-			for (const s of sources.slice(0, 5)) {
-				lines.push(`- [${s.title || s.url}](${s.url})`);
-			}
-		}
+		lines.push(...sourceLines(eng.sources, 5));
 	}
 	return lines.join("\n").trim() || "No results returned.";
 }

@@ -80,7 +80,8 @@ function failureOf(result) {
 			!Array.isArray(value),
 	);
 	if (engines.length === 0 || engines.some(([, { error }]) => !error)) return;
-	return `no engine answered: ${engines.map(([name, { error }]) => `${name}: ${error}`).join("; ")}`;
+	const reasons = engines.map(([name, { error }]) => `${name}: ${error}`);
+	return `no engine answered: ${reasons.join("; ")}`;
 }
 
 /**
