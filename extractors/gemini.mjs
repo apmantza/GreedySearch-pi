@@ -139,9 +139,12 @@ async function extractAnswerFromDom(tab) {
 					const responses = Array.from(document.querySelectorAll('model-response'));
 					const resp = responses[responses.length - 1];
 					if (resp) {
-						const text = (resp.innerText || resp.textContent || '').trim();
-						const idx = text.indexOf('\n');
-						const answer = idx >= 0 ? text.slice(idx + 1).trim() : text;
+						const mc = resp.querySelector('message-content');
+						const rawText = (mc ? (mc.innerText || mc.textContent) : (resp.innerText || resp.textContent) || '').trim();
+						// Drop the leading locale-specific "Gemini said" label line
+						// when reading from the whole model-response (no <message-content>).
+						const nl = rawText.indexOf('\n');
+						const answer = mc ? rawText : (nl >= 0 ? rawText.slice(nl + 1).trim() : rawText);
 						if (answer) {
 							const seen = new Set();
 							const sources = [];
@@ -189,6 +192,30 @@ const GEMINI_COPY_CLICK_EXPR = `(() => {
 	if (btn) btn.click();
 })()`;
 
+// Body text of the last model-response, taken from its <message-content>
+// element. Unlike innerText/textContent of the whole model-response (which
+// carries the locale-specific "Gemini said" label and UI chrome), this is
+// just the answer body, so a one-word reply ("Paris" = 5 chars) still counts
+// as content. The old `> 60 chars` threshold timouted the whole wait on
+// short answers and burned the 70s hard kill.
+const LAST_RESPONSE_BODY_EXPR = `(() => {
+	const responses = Array.from(document.querySelectorAll('model-response'));
+	const resp = responses[responses.length - 1];
+	if (!resp) return '';
+	const mc = resp.querySelector('message-content');
+	return ((mc ? mc.innerText || mc.textContent : resp.innerText) || '').trim();
+})()`;
+
+// True while the response is still streaming: the message container carries
+// aria-busy="true" mid-generation and flips to "false" when done.
+const LAST_RESPONSE_STREAMING_EXPR = `(() => {
+	const responses = Array.from(document.querySelectorAll('model-response'));
+	const resp = responses[responses.length - 1];
+	if (!resp) return false;
+	const busy = resp.querySelector('message-content [aria-busy], [aria-busy]');
+	return !!busy && busy.getAttribute('aria-busy') === 'true';
+})()`;
+
 async function extractAnswer(tab, query = "", streamWaitOk = false) {
 	const queryNorm = query.toLowerCase().trim();
 
@@ -200,16 +227,12 @@ async function extractAnswer(tab, query = "", streamWaitOk = false) {
 	// since the response may still be short/rendering in that case.
 	let modelReady = false;
 	if (streamWaitOk) {
-		const ready = await cdp([
-			"eval",
-			tab,
-			String.raw`(() => {
-				const responses = Array.from(document.querySelectorAll('model-response'));
-				const r = responses[responses.length - 1];
-				return !!r && (r.innerText || '').trim().length > 60;
-			})()`,
-		]).catch(() => "false");
-		modelReady = ready === "true";
+			const ready = await cdp([
+				"eval",
+				tab,
+				`(() => ${LAST_RESPONSE_BODY_EXPR}.length > 0)()`,
+			]).catch(() => "false");
+			modelReady = ready === "true";
 	} else {
 		// Wait for the model-response element to have content (not just the
 		// "Gemini said" label). The old approach waited for copy button
@@ -226,16 +249,7 @@ async function extractAnswer(tab, query = "", streamWaitOk = false) {
 			const ready = await cdp([
 				"eval",
 				tab,
-				String.raw`(() => {
-					const responses = Array.from(document.querySelectorAll('model-response'));
-					const r = responses[responses.length - 1];
-					if (!r) return false;
-					const t = (r.innerText || '').trim();
-					// Must have content beyond the locale-specific label
-					// ("Gemini said" / "Το Gemini είπε" / etc.) and ideally
-					// a copy button rendered on the response.
-					return t.length > 60;
-				})()`,
+				`(() => ${LAST_RESPONSE_BODY_EXPR}.length > 0)()`,
 			]);
 			if (ready === "true") {
 				modelReady = true;
@@ -397,9 +411,9 @@ async function main() {
 			await waitForStreamComplete(tab, {
 				timeout: 45000,
 				stableRounds: 5,
-				minLength: 60,
-				selector:
-					"(() => { const responses = Array.from(document.querySelectorAll('model-response')); return responses[responses.length - 1]; })()",
+				minLength: 1,
+				selector: `(() => ({ textContent: ${LAST_RESPONSE_BODY_EXPR} }))()`,
+				isStreamingExpr: LAST_RESPONSE_STREAMING_EXPR,
 			});
 		} catch {
 			streamWaitOk = false;

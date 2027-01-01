@@ -612,6 +612,14 @@ async function main() {
 
 		if (usedLandingInput) {
 			// ----- Anonymous /uc/<uuid> flow -----
+			// ChatGPT's anonymous landing page silently drops a submit while its
+			// tab is hidden: requestSubmit() returns and the textarea clears, but
+			// no /uc/ conversation is created and no assistant turn ever renders.
+			// In `all` mode this tab is created 3rd of 4 and sits in the
+			// background — solo runs work only because the fresh tab happens to
+			// be foreground. Foreground the tab before submitting; once the
+			// conversation has started, a backgrounded tab still streams fine.
+			await bringToFront(tab, { required: true });
 			logStage(env, "type-and-submit", startTime);
 			await typeAndSubmitLanding(tab, query);
 			logStage(env, "stream-wait", startTime);

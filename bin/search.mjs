@@ -55,6 +55,7 @@ import {
 	findHeadlessBlockedEngines,
 	isHeadlessBlockedResult,
 	isManualVerificationError,
+	isNonRecoverableBlockedBy,
 } from "../src/search/recovery.mjs";
 import {
 	buildSourceRegistry,
@@ -383,7 +384,16 @@ async function main() {
 				} else {
 					const err = r.reason;
 					const msg = err?.message || "unknown error";
-					out[ALL_ENGINES[i]] = { error: msg };
+					out[ALL_ENGINES[i]] = {
+						error: msg,
+						// Keep the extractor's structured classification on the result
+						// record: the recovery policy inspects `_envelope.blockedBy`,
+						// and dropping it made findHeadlessBlockedEngines fall back
+						// to regexes over raw stderr — which contains stage names
+						// like "verification" and turned a classified account wall
+						// (blockedBy: login-required) into a bogus recovery candidate.
+						...(err?.envelope ? { _envelope: err.envelope } : {}),
+					};
 					if (err?.lastStage) {
 						process.stderr.write(
 							`[greedysearch] ${ALL_ENGINES[i]} failed at stage '${err.lastStage}': ${msg}\n`,
@@ -455,7 +465,11 @@ async function main() {
 						recoveryCandidates.map((e, i) =>
 							runExtractor(ENGINES[e], query, retryTabs[i], short, null, locale)
 								.then((r) => ({ engine: e, ...r }))
-								.catch((err) => ({ engine: e, error: err.message })),
+								.catch((err) => ({
+									engine: e,
+									error: err.message,
+									...(err?.envelope ? { _envelope: err.envelope } : {}),
+								})),
 						),
 					);
 					const stillBlocked = [];
@@ -502,7 +516,11 @@ async function main() {
 									locale,
 								)
 									.then((r) => ({ engine: e, ...r }))
-									.catch((err) => ({ engine: e, error: err.message }));
+									.catch((err) => ({
+										engine: e,
+										error: err.message,
+										...(err?.envelope ? { _envelope: err.envelope } : {}),
+									}));
 							}),
 						);
 						const secondStillBlocked = [];
@@ -540,9 +558,33 @@ async function main() {
 					});
 
 					if (stillBlocked.length > 0) {
-						for (const blockedEngine of stillBlocked) {
+						// Split still-blocked engines by whether visible interaction can
+						// possibly clear them. An account wall (blockedBy: login-required /
+						// rate-limit) is non-recoverable: polling it for the challenge
+						// window (5 min default) can never succeed and only stalls the run.
+						const nonRecoverableStillBlocked = stillBlocked.filter((e) =>
+							isNonRecoverableBlockedBy(out[e]?._envelope?.blockedBy),
+						);
+						const pollBlocked = stillBlocked.filter(
+							(e) => !nonRecoverableStillBlocked.includes(e),
+						);
+						if (nonRecoverableStillBlocked.length > 0) {
+							process.stderr.write(
+								`[greedysearch] ${nonRecoverableStillBlocked.join(", ")} requires an account sign-in — visible challenge polling cannot clear it; keeping the error as-is.\n`,
+							);
+							for (const e of nonRecoverableStillBlocked) {
+								process.stderr.write(`PROGRESS:${e}:error\n`);
+							}
+						}
+						if (pollBlocked.length === 0) {
+							keepVisibleForHuman = false;
+						}
+						for (const blockedEngine of pollBlocked) {
 							process.stderr.write(`PROGRESS:${blockedEngine}:needs-human\n`);
 						}
+						if (pollBlocked.length === 0) {
+							// Nothing to poll — switch back to headless in finally.
+						} else {
 
 						// Poll for the user to solve any remaining challenges in
 						// visible Chrome. If a per-engine challenge clears, retry
@@ -550,7 +592,7 @@ async function main() {
 						// the existing _needsHumanVerification envelope only if the
 						// polling budget is exhausted.
 						const allPollResults = await Promise.all(
-							stillBlocked.map(async (blockedEngine) => {
+							pollBlocked.map(async (blockedEngine) => {
 								const tab = retryTabs[recoveryCandidates.indexOf(blockedEngine)];
 								const result = await waitForChallengeCleared({
 									tab,
@@ -590,7 +632,7 @@ async function main() {
 								}),
 							);
 						}
-						const stillStillBlocked = stillBlocked.filter(
+						const stillStillBlocked = pollBlocked.filter(
 							(e) => !clearedEngines.find((p) => p.engine === e),
 						);
 						if (stillStillBlocked.length === 0) {
@@ -609,6 +651,7 @@ async function main() {
 							// Visible Chrome stays open so the user can interact with any
 							// Turnstile/Cloudflare challenge. Once solved, cookies are stored
 							// in the shared profile and future headless runs will reuse them.
+						}
 						}
 					}
 				} finally {

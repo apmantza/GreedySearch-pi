@@ -355,6 +355,43 @@ if (["", "all", "unit", "quick", "smoke", "synth"].includes(mode)) {
 		else failMsg(`pplxPattern: ${label} — expected ${expected}, got ${matched}`);
 	}
 
+	// Regression: all-mode error records must keep the extractor's structured
+	// `_envelope` (bin/search.mjs used to drop it), otherwise
+	// findHeadlessBlockedEngines falls back to string-matching the error text
+	// and a classified account wall (blockedBy: login-required) that happens
+	// to say "input not found" / "verification" triggers visible recovery
+	// and a 5-minute challenge poll that can never succeed (2026-12).
+	subsection("Structured envelope blocks recovery for non-recoverable walls");
+	const wallCandidates = findHeadlessBlockedEngines({
+		perplexity: {
+			error:
+				"Perplexity input not found — page may be blocked or in unexpected state",
+			_envelope: { blockedBy: "login-required" },
+		},
+	});
+	if (wallCandidates.length === 0) {
+		passMsg(
+			"login-required envelope suppresses visible recovery despite matching error text",
+		);
+	} else {
+		failMsg(
+			`login-required envelope must suppress visible recovery, got ${wallCandidates.join(",")}`,
+		);
+	}
+	const signupWallCandidates = findHeadlessBlockedEngines({
+		perplexity: {
+			error:
+				"Error: Perplexity requires sign-in — anonymous queries are gated behind an account (signup wall)",
+		},
+	});
+	if (signupWallCandidates.length === 0) {
+		passMsg("plain signup-wall error message does not trigger visible recovery");
+	} else {
+		failMsg(
+			`plain signup-wall error must not trigger visible recovery, got ${signupWallCandidates.join(",")}`,
+		);
+	}
+
 	subsection("Chrome lifecycle — visible/headless mode detection");
 	const { detectHeadlessFromChromeCommandLine, isChromeHeadless } = await import(
 		"./src/search/chrome.mjs"
