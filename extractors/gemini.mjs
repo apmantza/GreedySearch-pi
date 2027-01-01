@@ -30,6 +30,11 @@ import {
 } from "./common.mjs";
 import { ensureChrome } from "../src/search/chrome.mjs";
 import { dismissConsent, handleVerification } from "./consent.mjs";
+import {
+	FIND_COPY_BUTTON,
+	IS_WRITING,
+	READ_ANSWER,
+} from "./gemini-page.mjs";
 import { SELECTORS } from "./selectors.mjs";
 
 const S = SELECTORS.gemini;
@@ -132,38 +137,15 @@ async function extractAnswerFromDom(tab) {
 		[
 			"eval",
 			tab,
-			String.raw`
+			`
 			new Promise((resolve) => {
 				const _deadline = Date.now() + 6000;
 				function _tryExtract() {
-					const responses = Array.from(document.querySelectorAll('model-response'));
-					const resp = responses[responses.length - 1];
-					if (resp) {
-						const mc = resp.querySelector('message-content');
-						const rawText = (mc ? (mc.innerText || mc.textContent) : (resp.innerText || resp.textContent) || '').trim();
-						// Drop the leading locale-specific "Gemini said" label line
-						// when reading from the whole model-response (no <message-content>).
-						const nl = rawText.indexOf('\n');
-						const answer = mc ? rawText : (nl >= 0 ? rawText.slice(nl + 1).trim() : rawText);
-						if (answer) {
-							const seen = new Set();
-							const sources = [];
-							for (const link of resp.querySelectorAll('a[href]')) {
-								const url = link.href;
-								if (!url || seen.has(url)) continue;
-								seen.add(url);
-								const title = (link.innerText || link.textContent || '').replace(/\s+/g, ' ').trim();
-								sources.push({ title, url });
-								if (sources.length >= 10) break;
-							}
-							return resolve(JSON.stringify({ answer, sources }));
-						}
+					const { text, links } = ${READ_ANSWER};
+					if (text || Date.now() >= _deadline) {
+						return resolve(JSON.stringify({ answer: text, sources: links }));
 					}
-					if (Date.now() < _deadline) {
-						setTimeout(_tryExtract, 500);
-					} else {
-						resolve(JSON.stringify({ answer: '', sources: [] }));
-					}
+					setTimeout(_tryExtract, 500);
 				}
 				_tryExtract();
 			})
@@ -183,37 +165,7 @@ async function extractAnswerFromDom(tab) {
 
 const GEMINI_COPY_CLICK_EXPR = `(() => {
 	window.${GLOBAL_VAR} = '';
-	const responses = Array.from(document.querySelectorAll('model-response'));
-	const resp = responses[responses.length - 1];
-	if (!resp) return;
-	const buttons = Array.from(resp.querySelectorAll('${S.copyButton}'));
-	const nonCodeButtons = buttons.filter((btn) => !btn.closest('pre, code, code-block, .code-block, .code-container'));
-	const btn = nonCodeButtons[nonCodeButtons.length - 1] || buttons[buttons.length - 1];
-	if (btn) btn.click();
-})()`;
-
-// Body text of the last model-response, taken from its <message-content>
-// element. Unlike innerText/textContent of the whole model-response (which
-// carries the locale-specific "Gemini said" label and UI chrome), this is
-// just the answer body, so a one-word reply ("Paris" = 5 chars) still counts
-// as content. The old `> 60 chars` threshold timouted the whole wait on
-// short answers and burned the 70s hard kill.
-const LAST_RESPONSE_BODY_EXPR = `(() => {
-	const responses = Array.from(document.querySelectorAll('model-response'));
-	const resp = responses[responses.length - 1];
-	if (!resp) return '';
-	const mc = resp.querySelector('message-content');
-	return ((mc ? mc.innerText || mc.textContent : resp.innerText) || '').trim();
-})()`;
-
-// True while the response is still streaming: the message container carries
-// aria-busy="true" mid-generation and flips to "false" when done.
-const LAST_RESPONSE_STREAMING_EXPR = `(() => {
-	const responses = Array.from(document.querySelectorAll('model-response'));
-	const resp = responses[responses.length - 1];
-	if (!resp) return false;
-	const busy = resp.querySelector('message-content [aria-busy], [aria-busy]');
-	return !!busy && busy.getAttribute('aria-busy') === 'true';
+	${FIND_COPY_BUTTON}?.click();
 })()`;
 
 async function extractAnswer(tab, query = "", streamWaitOk = false) {
@@ -230,7 +182,7 @@ async function extractAnswer(tab, query = "", streamWaitOk = false) {
 			const ready = await cdp([
 				"eval",
 				tab,
-				`(() => ${LAST_RESPONSE_BODY_EXPR}.length > 0)()`,
+				`${READ_ANSWER}.text.length > 0`,
 			]).catch(() => "false");
 			modelReady = ready === "true";
 	} else {
@@ -249,7 +201,7 @@ async function extractAnswer(tab, query = "", streamWaitOk = false) {
 			const ready = await cdp([
 				"eval",
 				tab,
-				`(() => ${LAST_RESPONSE_BODY_EXPR}.length > 0)()`,
+				`${READ_ANSWER}.text.length > 0`,
 			]);
 			if (ready === "true") {
 				modelReady = true;
@@ -412,8 +364,8 @@ async function main() {
 				timeout: 45000,
 				stableRounds: 5,
 				minLength: 1,
-				selector: `(() => ({ textContent: ${LAST_RESPONSE_BODY_EXPR} }))()`,
-				isStreamingExpr: LAST_RESPONSE_STREAMING_EXPR,
+				selector: `({ textContent: ${READ_ANSWER}.text })`,
+				isStreamingExpr: IS_WRITING,
 			});
 		} catch {
 			streamWaitOk = false;
