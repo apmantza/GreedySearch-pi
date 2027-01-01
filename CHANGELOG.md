@@ -36,6 +36,7 @@
 
 ### Fixed
 
+- **Research without a report says so** (`src/search-bin.mjs`, `src/search/research/report.mjs`, `src/search/simple-research.mjs`) — when Gemini failed through a whole run, the tool still said `ok` and gave "no structured learnings were extracted" as the answer. It now fails with the reason in `error`, and keeps the sources it found. If the rounds learned something, that is still the answer.
 - **Gemini works on its redesigned page** (`extractors/gemini-page.mjs`, `extractors/gemini.mjs`, `extractors/selectors.mjs`) — Google is rolling out a new Gemini page, and some page loads get it. Those failed with "Element not found: rich-textarea .ql-editor", which also left combined answers and research reports empty, since Gemini writes them. Both pages now work.
 
 - **A research search that takes too long stops its engines** (`src/utils/child.mjs`, `src/search/child-search.mjs`) — on Linux and macOS its extractors outlived it and kept driving Chrome into the next round. Both research modes now run their searches through one module; each had its own copy.

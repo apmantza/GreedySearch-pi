@@ -240,7 +240,9 @@ export async function runSimpleResearchMode({
 		synthesis.agreement = { level: "supported", summary: "Built from extracted evidence." };
 	}
 
-	if (!synthesis.synthesized && combinedSources.length > 0) {
+	if (combinedSources.length === 0) {
+		synthesis.error = "the searches found no sources";
+	} else if (!synthesis.synthesized) {
 		try {
 			progressTracker.startAction("synth-final", "fallback report");
 			const rawReport = await runGeminiPrompt(
@@ -262,6 +264,7 @@ export async function runSimpleResearchMode({
 				Array.isArray(synthesis.claims) && synthesis.claims.length > 0;
 		} catch (error) {
 			log(`Final synthesis failed: ${error.message}`);
+			synthesis.error = error.message;
 		}
 	}
 

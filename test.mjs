@@ -244,6 +244,63 @@ setTimeout(() => {}, 60000);
 		if (extractor && alive(extractor)) process.kill(extractor);
 	}
 
+	subsection("Research without a report is a failed search");
+	{
+		// Recurrence: on 2027-01-01 Gemini failed through a whole research run, and
+		// the tool said ok with "no structured learnings were extracted" as the
+		// answer. The real runner and research code, with a Gemini that is down.
+		const root = join(resultsDir, "no-report");
+		for (const dir of ["src", "extractors"])
+			cpSync(join(__dir, dir), join(root, dir), { recursive: true });
+		mkdirSync(join(root, "bin"));
+		writeFileSync(
+			join(root, "src", "search", "synthesis-runner.mjs"),
+			`export const runGeminiPrompt = async () => { throw new Error("Gemini is down"); };\n`,
+		);
+		writeFileSync(
+			join(root, "src", "search", "child-search.mjs"),
+			`export const runChildSearch = async (query) => query.startsWith("nothing") ? {} : { google: { answer: "A", sources: [{ url: "http://127.0.0.1:9/a", title: "A" }] } };\n`,
+		);
+		writeFileSync(
+			join(root, "bin", "search.mjs"),
+			`import { text } from "node:stream/consumers";
+import { writeReport } from "../src/search/research/report.mjs";
+import { runSimpleResearchMode } from "../src/search/simple-research.mjs";
+const query = await text(process.stdin);
+const state = { query, rounds: [], sources: [], questions: [], evidence: [], learnings: query === "learned" ? ["Water is wet"] : [] };
+const result = ["simple", "nothing"].includes(query)
+	? await runSimpleResearchMode({ query, maxSources: 1, writeBundle: false })
+	: { query, _research: {}, _sources: [{ id: "S1" }], _synthesis: await writeReport(state) };
+console.log(JSON.stringify(result));
+`,
+		);
+		const { runSearch } = await import(
+			pathToFileURL(join(root, "src", "search-bin.mjs"))
+		);
+		const research = (query) =>
+			runSearch({ query, depth: "research" }, { cwd: root });
+		const [rounds, simple, nothing, learned] = await Promise.all(
+			["rounds", "simple", "nothing", "learned"].map(research),
+		);
+		for (const [name, result] of Object.entries({ rounds, simple })) {
+			if (
+				result.ok === false &&
+				result.error.code === "no_answer" &&
+				result.error.message.includes("Gemini is down") &&
+				result._sources?.length > 0
+			)
+				passMsg(`no report (${name}): fails, says why, and keeps the sources`);
+			else
+				failMsg(`no report (${name}): ${JSON.stringify(result).slice(0, 300)}`);
+		}
+		if (!nothing.ok && nothing.error.message.includes("found no sources"))
+			passMsg("no report: says when the searches found nothing");
+		else failMsg(`no report: no sources: ${JSON.stringify(nothing.error)}`);
+		if (learned.ok && learned._synthesis.answer === "- Water is wet")
+			passMsg("no report: what the rounds learned still counts as an answer");
+		else failMsg(`no report: learnings lost: ${JSON.stringify(learned)}`);
+	}
+
 	subsection("Tool contract parity — one layer feeds tool/MCP/CLI");
 	// Guards the src/tool-contract.mjs seam: if the runtime engine registry
 	// gains or loses an engine, or a CLI flag's contract spelling drifts from

@@ -72,10 +72,15 @@ export function searchCall(params) {
 /**
  * Why a search that ended well has no answer, or undefined when it has one. A
  * single engine's `error` is a text at the top of the result; with several
- * engines each has its own.
+ * engines each has its own, and research answers with its report.
  */
 function failureOf(result) {
 	if (typeof result.error === "string") return result.error;
+	if (result._research) {
+		const { answer, error = "no usable answer from Gemini" } =
+			result._synthesis ?? {};
+		return answer ? undefined : `no report was written: ${error}`;
+	}
 	const engines = Object.entries(result).filter(
 		([name, value]) =>
 			!name.startsWith("_") &&

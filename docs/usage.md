@@ -84,7 +84,7 @@ fields (`structuredContent` on Pi and MCP, the tool's value on Pi Roam).
 `OUTPUT_SCHEMA` in `src/tool-contract.mjs` declares them; fields it does not name
 pass through.
 
-- `ok` — whether any engine answered. If not, `error` has `code`, `message` and
+- `ok` — whether there is an answer (with research, a report). If not, `error` has `code`, `message` and
   `retryable`, and the result is marked as an error.
 - `answer`, `sources` — with one engine.
 - `perplexity`, `google`, `chatgpt`, `gemini`, … — with `engine: "all"`, each
