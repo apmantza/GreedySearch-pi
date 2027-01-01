@@ -586,7 +586,10 @@ async function executeResearchAction(
 		usedQueries.add(normalizedQuery);
 
 		try {
-			const result = await runFastAllSearch(action.query, { locale, short });
+			const result = await runChildSearchSerialized(action.query, {
+				locale,
+				short,
+			});
 			const sources = buildSourceRegistry(result, action.query);
 			return {
 				ok: true,
@@ -1356,26 +1359,57 @@ async function runFastAllSearch(query, { locale = null, short = true } = {}) {
 	});
 }
 
-function dedupeSources(sourceLists) {
+// Research rounds run up to 3 actions in parallel, but every child search is
+// an `all` fan-out sharing the SAME Chrome on port 9222. Parallel fan-outs
+// break each other: ChatGPT's anonymous tab loses foreground / its stream wait
+// times out, which triggers visible recovery — killing the Chrome the sibling
+// child is using (repro'd 2027-01: two concurrent research children -> child 1
+// ChatGPT failed and went visible, both took 97s). Fetch actions stay
+// concurrent; searches run one at a time through this queue.
+let _childSearchQueue = Promise.resolve();
+
+function runChildSearchSerialized(query, options) {
+	const run = _childSearchQueue.then(
+		() => runFastAllSearch(query, options),
+		() => runFastAllSearch(query, options),
+	);
+	_childSearchQueue = run.catch(() => {});
+	return run;
+}
+
+export function dedupeSources(sourceLists) {
 	const seen = new Map();
-	for (const source of sourceLists.flat()) {
-		const canonicalUrl = normalizeUrl(source.canonicalUrl || source.url);
-		if (!canonicalUrl) continue;
-		const existing = seen.get(canonicalUrl);
-		if (!existing) {
-			seen.set(canonicalUrl, { ...source, canonicalUrl });
-			continue;
+	const usedIds = new Set();
+	// The first list is the accumulated registry. Its canonical URL -> S#
+	// assignments are durable because earlier evidence and learnings already
+	// reference them. Re-sorting may change display order, never source identity.
+	for (const [listIndex, sources] of sourceLists.entries()) {
+		for (const source of sources) {
+			const canonicalUrl = normalizeUrl(source.canonicalUrl || source.url);
+			if (!canonicalUrl) continue;
+			const existing = seen.get(canonicalUrl);
+			if (!existing) {
+				const candidateId = listIndex === 0 ? String(source.id || "") : "";
+				const id =
+					/^S\d+$/.test(candidateId) && !usedIds.has(candidateId)
+						? candidateId
+						: "";
+				if (id) usedIds.add(id);
+				seen.set(canonicalUrl, { ...source, id, canonicalUrl });
+				continue;
+			}
+			existing.engines = [
+				...new Set([...(existing.engines || []), ...(source.engines || [])]),
+			];
+			existing.engineCount = existing.engines.length;
+			existing.smartScore = Math.max(
+				existing.smartScore || 0,
+				source.smartScore || 0,
+			);
 		}
-		existing.engines = [
-			...new Set([...(existing.engines || []), ...(source.engines || [])]),
-		];
-		existing.engineCount = existing.engines.length;
-		existing.smartScore = Math.max(
-			existing.smartScore || 0,
-			source.smartScore || 0,
-		);
 	}
 
+	let nextId = 1;
 	return Array.from(seen.values())
 		.sort((a, b) => {
 			const diff = computeCompositeScore(b) - computeCompositeScore(a);
@@ -1383,7 +1417,14 @@ function dedupeSources(sourceLists) {
 			return (a.domain || "").localeCompare(b.domain || "");
 		})
 		.slice(0, 12)
-		.map((source, index) => ({ ...source, id: `S${index + 1}` }));
+		.map((source) => {
+			if (source.id) return source;
+			while (usedIds.has(`S${nextId}`)) nextId += 1;
+			const id = `S${nextId}`;
+			usedIds.add(id);
+			nextId += 1;
+			return { ...source, id };
+		});
 }
 
 const _enginePattern = ALL_ENGINES.join("|");
@@ -1401,8 +1442,14 @@ function shouldForwardChildStderr(line) {
 	);
 }
 
-function parseGeminiJson(raw, fallback = {}) {
-	return parseStructuredJson(raw?.answer || "") || fallback;
+export function parseGeminiJson(raw, fallback = {}) {
+	const answer = raw?.answer || "";
+	if (!String(answer).trim()) return fallback;
+	const parsed = parseStructuredJson(answer);
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+		throw new Error("Gemini returned invalid structured JSON");
+	}
+	return parsed;
 }
 
 /**
@@ -1420,14 +1467,14 @@ export function auditCitations(answer, sources) {
 		};
 	}
 
-	// Extract source IDs: matches patterns like [S1], [S2], [S3, S4], (S1), S1,
-	// and also F1, F2 (fetched source IDs)
-	const idPattern = /\b[SF](\d+)\b/g;
+	// Extract exactly the IDs written by the synthesizer. Do not invent an F#
+	// alias for every S#: the phantom alias made fetched citations fail the floor.
+	const idPattern = /\b([SF])(\d+)\b/g;
 	const citedIds = new Set();
-	let match;
-	while ((match = idPattern.exec(answer)) !== null) {
-		citedIds.add(`S${match[1]}`);
-		citedIds.add(`F${match[1]}`);
+	let match = idPattern.exec(answer);
+	while (match !== null) {
+		citedIds.add(`${match[1]}${match[2]}`);
+		match = idPattern.exec(answer);
 	}
 
 	// Also check for "recommendedSources" or "sources" array in synthesis
@@ -3032,10 +3079,14 @@ export async function runResearchMode({
 	};
 }
 
-function dedupeFetchedSources(sources) {
+export function dedupeFetchedSources(sources) {
 	const byUrl = new Map();
 	for (const source of sources) {
-		const key = source?.id || normalizeUrl(source?.finalUrl || source?.url || "");
+		// S# belongs to the source registry and can arrive stale from a child;
+		// distinct pages must never overwrite one another because their IDs collide.
+		const key =
+			normalizeUrl(source?.finalUrl || source?.canonicalUrl || source?.url || "") ||
+			source?.id;
 		if (!key) continue;
 		const existing = byUrl.get(key);
 		if (!existing || (source.contentChars || 0) > (existing.contentChars || 0)) {

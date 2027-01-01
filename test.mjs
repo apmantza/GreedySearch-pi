@@ -1029,7 +1029,9 @@ END_JSON`,
 	// ─── Phase 4: Citation Audit ──────────────────────────────────────────
 
 	subsection("Citation Audit");
-	const { auditCitations } = await import("./src/search/research.mjs");
+	const { auditCitations, dedupeSources, dedupeFetchedSources } = await import(
+		"./src/search/research.mjs"
+	);
 
 	// Test with valid citations
 	const sources1 = [
@@ -1123,6 +1125,103 @@ END_JSON`,
 		passMsg("citation audit: S2 flagged as unfetched (no content)");
 	} else {
 		failMsg("citation audit: S2 should be flagged as unfetched");
+	}
+
+	const auditExact = auditCitations("Turnstile is documented [S1].", [
+		{ id: "S1", title: "Turnstile", fetch: { ok: true } },
+	]);
+	if (
+		auditExact.cited.length === 1 &&
+		auditExact.cited[0] === "S1" &&
+		auditExact.unfetched.length === 0
+	) {
+		passMsg("citation audit: does not invent an F# alias for an S# citation");
+	} else {
+		failMsg(
+			`citation audit: exact citation IDs unexpected: ${JSON.stringify(auditExact)}`,
+		);
+	}
+
+	subsection("Research Source Identity");
+	const identityRound1 = dedupeSources([
+		[],
+		[
+			{
+				id: "S1",
+				canonicalUrl: "https://www.cloudflare.com/products/turnstile",
+				domain: "cloudflare.com",
+				engines: ["google"],
+				engineCount: 1,
+				sourceType: "website",
+				perEngine: { google: { rank: 1 } },
+				smartScore: 3,
+			},
+			{
+				id: "S2",
+				canonicalUrl: "https://www.browserless.io/blog/turnstile-bypass",
+				domain: "browserless.io",
+				engines: ["google"],
+				engineCount: 1,
+				sourceType: "website",
+				perEngine: { google: { rank: 2 } },
+				smartScore: 0,
+			},
+		],
+	]);
+	const turnstileId = identityRound1.find((source) =>
+		source.canonicalUrl.includes("cloudflare.com"),
+	)?.id;
+	const identityRound2 = dedupeSources([
+		identityRound1,
+		[
+			{
+				id: "S1",
+				canonicalUrl:
+					"https://developers.cloudflare.com/bots/additional-configurations/ja3-ja4-fingerprint",
+				domain: "developers.cloudflare.com",
+				engines: ["google"],
+				engineCount: 1,
+				sourceType: "official-docs",
+				perEngine: { google: { rank: 1 } },
+				smartScore: 13,
+			},
+		],
+	]);
+	const stableTurnstile = identityRound2.find((source) =>
+		source.canonicalUrl.includes("/products/turnstile"),
+	);
+	const identityIds = identityRound2.map((source) => source.id);
+	if (
+		stableTurnstile?.id === turnstileId &&
+		new Set(identityIds).size === identityIds.length
+	) {
+		passMsg("research sources: canonical URLs keep stable citation IDs across rounds");
+	} else {
+		failMsg(
+			`research sources: citation IDs drifted: ${JSON.stringify(identityRound2.map((source) => ({ id: source.id, url: source.canonicalUrl })))}`,
+		);
+	}
+
+	const fetchedWithCollidingIds = dedupeFetchedSources([
+		{
+			id: "S1",
+			url: "https://www.cloudflare.com/products/turnstile",
+			content: "turnstile ".repeat(100),
+			contentChars: 1000,
+		},
+		{
+			id: "S1",
+			url: "https://developers.cloudflare.com/bots/ja4",
+			content: "ja4 ".repeat(100),
+			contentChars: 400,
+		},
+	]);
+	if (fetchedWithCollidingIds.length === 2) {
+		passMsg("research fetched sources: distinct URLs survive stale ID collisions");
+	} else {
+		failMsg(
+			`research fetched sources: URL identity lost ${fetchedWithCollidingIds.length} record(s)`,
+		);
 	}
 
 	subsection("Citation URL Reachability — checkCitationUrls");
@@ -1314,6 +1413,37 @@ trailing note`);
 	} else {
 		failMsg(
 			`structured JSON: failed to repair ${JSON.stringify(parsedLooseJson)}`,
+		);
+	}
+
+	// Recurrence: the 2027-01 grounded research run discarded Gemini's whole
+	// cited report because this claim contained unescaped nested quotes.
+	const parsedQuotedJson = parseStructuredJson(`BEGIN_JSON
+{"answer":"Grounded answer [S2].","claims":[{"claim":"Fixing TLS with curl_cffi's impersonate="chrome" can clear a challenge [S2].","sourceIds":["S2"]}]}
+END_JSON`);
+	if (parsedQuotedJson?.claims?.[0]?.sourceIds?.[0] === "S2") {
+		passMsg("structured JSON: repairs unescaped quotes in model claims");
+	} else {
+		failMsg(
+			`structured JSON: unescaped-quote report was discarded: ${JSON.stringify(parsedQuotedJson)}`,
+		);
+	}
+
+	const { parseGeminiJson } = await import("./src/search/research.mjs");
+	let malformedJsonError = "";
+	try {
+		parseGeminiJson(
+			{ answer: "BEGIN_JSON\nThis is not JSON\nEND_JSON" },
+			{},
+		);
+	} catch (error) {
+		malformedJsonError = error.message;
+	}
+	if (malformedJsonError.includes("invalid structured JSON")) {
+		passMsg("research JSON: malformed model output surfaces a parse error");
+	} else {
+		failMsg(
+			`research JSON: malformed output was silently accepted: ${malformedJsonError || "no error"}`,
 		);
 	}
 

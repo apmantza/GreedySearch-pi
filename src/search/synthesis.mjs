@@ -3,36 +3,9 @@
 //
 // Extracted from search.mjs to reduce file complexity.
 
+import { jsonrepair } from "jsonrepair";
 import { ALL_ENGINES } from "./constants.mjs";
 import { trimText } from "./sources.mjs";
-
-function escapeControlCharsInsideJsonStrings(text) {
-	let out = "";
-	let inString = false;
-	let escaped = false;
-	for (const char of String(text)) {
-		if (escaped) {
-			out += char;
-			escaped = false;
-			continue;
-		}
-		if (char === "\\") {
-			out += char;
-			escaped = true;
-			continue;
-		}
-		if (char === '"') {
-			inString = !inString;
-			out += char;
-			continue;
-		}
-		if (inString && char === "\n") out += "\\n";
-		else if (inString && char === "\r") out += "\\r";
-		else if (inString && char === "\t") out += "\\t";
-		else out += char;
-	}
-	return out;
-}
 
 export function parseStructuredJson(text) {
 	if (!text) return null;
@@ -67,16 +40,17 @@ export function parseStructuredJson(text) {
 		candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
 	}
 
-	for (const candidate of [...candidates]) {
-		const repaired = escapeControlCharsInsideJsonStrings(candidate);
-		if (repaired !== candidate) candidates.push(repaired);
-	}
-
 	for (const candidate of candidates) {
 		try {
 			return JSON.parse(candidate);
 		} catch {
-			// try next candidate
+			try {
+				// LLM JSON occasionally contains raw newlines or unescaped nested
+				// quotes. Use a real repair parser instead of growing regex patches.
+				return JSON.parse(jsonrepair(candidate));
+			} catch {
+				// try next candidate
+			}
 		}
 	}
 	return null;

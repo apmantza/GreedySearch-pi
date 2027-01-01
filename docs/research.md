@@ -32,6 +32,18 @@ Research mode performs:
 Simple questions may take a single-pass path. An explicit `researchScale`
 (expanded to breadth/iterations) always overrides classifier suggestions.
 
+Source IDs are stable canonical-URL identities across rounds: ranking may
+reorder the registry, but it does not renumber an existing `S#`, and new URLs
+receive unused IDs. Fetched pages are deduplicated by URL rather than registry
+ID. The citation audit checks exactly the IDs present in the answer; it does
+not synthesize `F#` aliases for `S#` citations.
+
+Gemini's structured responses are parsed as strict JSON first, then with
+`jsonrepair` when model output contains defects such as raw newlines or
+unescaped nested quotes. A nonempty response that still cannot produce a JSON
+object raises a parse error into the existing learning/final-report error path;
+it is not silently treated as empty evidence.
+
 ## Bundle Layout
 
 Research bundles are written by default under

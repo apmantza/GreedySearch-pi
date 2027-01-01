@@ -24,7 +24,8 @@ export const SELECTORS = {
 	// ──────────────────────────────────────────────
 	google: {
 		answerContainer: ".pWvJNd",
-		sourceLink: 'a[href^="http"]',
+		// AI Mode citations often use relative /goto?url=<opaque> links.
+		sourceLink: 'a[href^="http"], a[href^="/goto?url="]',
 		sourceExclude: ["google.", "gstatic", "googleapis"],
 		sourceHeadingParent: "[data-snhf]",
 		consent: '#L2AGLb, button[jsname="b3VHJd"], .tHlp8d',

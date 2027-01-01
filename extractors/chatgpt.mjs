@@ -196,7 +196,27 @@ async function typeAndSubmitLanding(tab, query) {
  * UI that drops the attribute), or at the deadline with whatever text has
  * rendered.
  */
-async function waitForAnonymousResponse(tab, timeoutMs = 35000) {
+async function waitForAnonymousResponse(tab, timeoutMs = 50000) {
+	// The anonymous /uc/ stream can stall when another all-mode engine
+	// foregrounds its tab. This is especially visible on research-length
+	// answers: short answers finish before the next engine's keepalive fires,
+	// while long answers remain at 0-17 chars until the wait times out.
+	await bringToFront(tab, { required: true });
+	let foregroundAttempts = 0;
+	let foregroundInFlight = false;
+	const maxForegroundAttempts = Math.ceil(timeoutMs / 4000);
+	const keepForeground = setInterval(() => {
+		if (foregroundInFlight) return;
+		if (foregroundAttempts >= maxForegroundAttempts) {
+			clearInterval(keepForeground);
+			return;
+		}
+		foregroundAttempts++;
+		foregroundInFlight = true;
+		bringToFront(tab).finally(() => {
+			foregroundInFlight = false;
+		});
+	}, 4000);
 	const expr = `
 		new Promise((resolve) => {
 			const _deadline = Date.now() + ${timeoutMs};
@@ -230,11 +250,15 @@ async function waitForAnonymousResponse(tab, timeoutMs = 35000) {
 			_poll();
 		})
 	`;
-	const raw = await cdp(["eval", tab, expr], timeoutMs + 5000);
 	try {
-		return JSON.parse(raw);
-	} catch {
-		return { done: false, reason: "parse-error", length: 0 };
+		const raw = await cdp(["eval", tab, expr], timeoutMs + 5000);
+		try {
+			return JSON.parse(raw);
+		} catch {
+			return { done: false, reason: "parse-error", length: 0 };
+		}
+	} finally {
+		clearInterval(keepForeground);
 	}
 }
 
@@ -617,15 +641,16 @@ async function main() {
 			// no /uc/ conversation is created and no assistant turn ever renders.
 			// In `all` mode this tab is created 3rd of 4 and sits in the
 			// background — solo runs work only because the fresh tab happens to
-			// be foreground. Foreground the tab before submitting; once the
-			// conversation has started, a backgrounded tab still streams fine.
+			// be foreground. Foreground the tab before submitting and keep it
+			// foregrounded in waitForAnonymousResponse: long anonymous answers
+			// also stall when Gemini's all-mode keepalive takes the foreground.
 			await bringToFront(tab, { required: true });
 			logStage(env, "type-and-submit", startTime);
 			await typeAndSubmitLanding(tab, query);
 			logStage(env, "stream-wait", startTime);
 			let anonResult;
 			try {
-				anonResult = await waitForAnonymousResponse(tab, 25000);
+				anonResult = await waitForAnonymousResponse(tab, 50000);
 			} catch (anonErr) {
 				console.error(
 					`[chatgpt] anonymous stream wait failed (${anonErr.message}); proceeding to extract`,

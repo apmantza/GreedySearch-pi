@@ -214,11 +214,21 @@ export async function runSimpleResearchMode({
 	const searchResults = [];
 	progressTracker.startAction(
 		"search",
-		`${searchAngles.length} angles in parallel`,
+		`${searchAngles.length} angles (serialized: shared Chrome)`,
 	);
-	const angleOutcomes = await Promise.allSettled(
-		searchAngles.map((angle) => runFastAllSearch(angle, { locale, short: true })),
-	);
+	// Serialized on purpose: each child is an `all` fan-out against the same
+	// Chrome on port 9222 — parallel fan-outs break each other (ChatGPT's
+	// anonymous tab loses foreground and its recovery kills the shared Chrome
+	// mid-fan-out; repro'd 2027-01). Fetch/synthesis steps below stay concurrent.
+	const angleOutcomes = [];
+	for (const angle of searchAngles) {
+		try {
+			const value = await runFastAllSearch(angle, { locale, short: true });
+			angleOutcomes.push({ status: "fulfilled", value });
+		} catch (reason) {
+			angleOutcomes.push({ status: "rejected", reason });
+		}
+	}
 	for (let i = 0; i < searchAngles.length; i++) {
 		const angle = searchAngles[i];
 		const outcome = angleOutcomes[i];

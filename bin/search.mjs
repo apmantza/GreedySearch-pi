@@ -348,9 +348,11 @@ async function main() {
 
 		// Time-bounded per-engine extraction so slow engines don't stall the batch.
 		const engineTimeoutFor = (engineName) => {
-			if (!legacyFast) return 70000;
-			// ChatGPT needs ~25-30s solo; under CDP contention needs more headroom
-			return engineName === "chatgpt" ? 60000 : 35000;
+			// Research-length ChatGPT answers can stream for ~40s after a ~10s
+			// navigation/submit. Short answers still return as soon as the stop
+			// button disappears; this is only the outer hard-kill budget.
+			if (engineName === "chatgpt") return 90000;
+			return legacyFast ? 35000 : 70000;
 		};
 
 		try {

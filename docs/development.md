@@ -36,6 +36,9 @@ NODE
 ## Useful Headless Smoke Checks
 
 ```bash
+# Long anonymous ChatGPT stream must not trigger visible recovery
+node scripts/smoke-chatgpt-long.mjs
+
 node bin/launch.mjs --kill || node bin/kill-visible.mjs
 node bin/search.mjs all --inline --stdin --full <<'EOF'
 TypeScript 5.8 5.9 Node.js ESM module-resolution changes
