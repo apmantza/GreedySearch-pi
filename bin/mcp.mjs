@@ -97,16 +97,13 @@ function buildSearchFlags(args) {
 	const visible = args.visible === true || process.env.GREEDY_SEARCH_VISIBLE === "1";
 
 	const flags = [];
-	const fullAnswer = args.fullAnswer ?? effectiveEngine !== "all";
-	if (fullAnswer) flags.push("--full");
+	// Always full answer on the tool path (see greedy-search-handler.ts).
+	flags.push("--full");
 
 	if (researchMode) {
 		flags.push("--depth", "research");
-		if (typeof args.breadth === "number") flags.push("--breadth", String(args.breadth));
-		if (typeof args.iterations === "number")
-			flags.push("--iterations", String(args.iterations));
-		if (typeof args.maxSources === "number")
-			flags.push("--max-sources", String(args.maxSources));
+		const scale = String(args.researchScale ?? "").trim();
+		if (scale) flags.push("--research-scale", scale);
 	} else if (synthesize) {
 		flags.push("--synthesize");
 	}

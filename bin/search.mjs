@@ -20,7 +20,11 @@
 //   node search.mjs all "how does TCP congestion control work"
 
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import { ENGINES_TEXT_CLI, renderCliHelp } from "../src/tool-contract.mjs";
+import {
+	ENGINES_TEXT_CLI,
+	RESEARCH_SCALE_PRESETS,
+	renderCliHelp,
+} from "../src/tool-contract.mjs";
 // Config file for user defaults
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -197,11 +201,29 @@ async function main() {
 	const breadthIdx = args.indexOf("--breadth");
 	const iterationsIdx = args.indexOf("--iterations");
 	const maxSourcesIdx = args.indexOf("--max-sources");
-	const researchBreadth = breadthIdx === -1 ? undefined : args[breadthIdx + 1];
-	const researchIterations =
+	let researchBreadth = breadthIdx === -1 ? undefined : args[breadthIdx + 1];
+	let researchIterations =
 		iterationsIdx === -1 ? undefined : args[iterationsIdx + 1];
-	const researchMaxSources =
+	let researchMaxSources =
 		maxSourcesIdx === -1 ? undefined : args[maxSourcesIdx + 1];
+	// --research-scale <quick|standard|deep> expands to the per-axis knobs; an
+	// explicit --breadth/--iterations/--max-sources flag always wins over the
+	// preset. Expansion happens here (the one place the CLI parses flags) so
+	// the tool/MCP surfaces only ever pass the single scale value.
+	const scaleIdx = args.indexOf("--research-scale");
+	if (scaleIdx !== -1) {
+		const scaleRaw = args[scaleIdx + 1];
+		const preset = RESEARCH_SCALE_PRESETS[String(scaleRaw ?? "").toLowerCase()];
+		if (!preset) {
+			process.stderr.write(
+				`[greedysearch] Unknown --research-scale "${scaleRaw ?? ""}" (expected quick|standard|deep) — ignoring.\n`,
+			);
+		} else {
+			researchBreadth ??= preset.breadth;
+			researchIterations ??= preset.iterations;
+			researchMaxSources ??= preset.maxSources;
+		}
+	}
 	const researchOutDirIdx = args.indexOf("--research-out-dir");
 	const researchOutDir =
 		researchOutDirIdx === -1 ? undefined : args[researchOutDirIdx + 1];

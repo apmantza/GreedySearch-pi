@@ -36,9 +36,7 @@ greedysearch({ query: "Prisma vs Drizzle", engine: "perplexity" });
 greedysearch({
   query: "Evaluate browser automation options for AI agents",
   depth: "research",
-  breadth: 3,
-  iterations: 2,
-  maxSources: 8,
+  researchScale: "standard",
 });
 ```
 
@@ -56,10 +54,9 @@ so Claude Code — or any MCP client — can call it directly, outside of Pi.
 It exposes two tools:
 
 - `greedysearch` — same parameters as the Pi `greedysearch` tool
-  (`query`, `engine`, `synthesize`, `synthesizer`, `depth`, `breadth`,
-  `iterations`, `maxSources`, `researchOutDir`, `writeResearchBundle`,
-  `fullAnswer`, `locale`, `visible`). Spawns `bin/search.mjs` under the
-  hood; searches take roughly 1-5 minutes.
+  (`query`, `engine`, `synthesize`, `depth`, `researchScale`, `locale`,
+  `visible`). Spawns `bin/search.mjs` under the hood; searches take
+  roughly 1-5 minutes.
 - `greedy_fetch` — fetch a single URL and return its extracted
   title/byline/content (`url`, `maxChars`).
 

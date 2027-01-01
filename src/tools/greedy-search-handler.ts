@@ -31,11 +31,8 @@ type GreedySearchParams = {
 	engine?: string;
 	synthesize?: boolean;
 	depth?: "research" | string;
-	breadth?: number;
-	iterations?: number;
-	maxSources?: number;
+	researchScale?: "quick" | "standard" | "deep" | string;
 	locale?: string;
-	fullAnswer?: boolean;
 	visible?: boolean;
 };
 
@@ -91,7 +88,7 @@ export function registerGreedySearchTool(pi: ExtensionAPI, baseDir: string) {
 			signal?: AbortSignal,
 			onUpdate?: (update: ProgressUpdate) => void,
 		) => {
-			const { query, fullAnswer: fullAnswerParam } = params;
+			const { query } = params;
 			const engine = stripQuotes(params.engine ?? "all") || "all";
 			const depthRaw = stripQuotes(params.depth ?? "") as "research" | "";
 			const researchMode = depthRaw === "research";
@@ -105,16 +102,17 @@ export function registerGreedySearchTool(pi: ExtensionAPI, baseDir: string) {
 			if (!cdpAvailable(baseDir)) return cdpMissingResult();
 
 			const flags: string[] = [];
-			const fullAnswer = fullAnswerParam ?? effectiveEngine !== "all";
-			if (fullAnswer) flags.push("--full");
+			// Always request the full answer on the tool path: the ~300-char preview
+			// is for human CLI output and silently truncates what an agent reasons
+			// over. The CLI keeps --full as a CLI-only flag.
+			flags.push("--full");
 			if (researchMode) {
 				flags.push("--depth", "research");
-				if (typeof params.breadth === "number")
-					flags.push("--breadth", String(params.breadth));
-				if (typeof params.iterations === "number")
-					flags.push("--iterations", String(params.iterations));
-				if (typeof params.maxSources === "number")
-					flags.push("--max-sources", String(params.maxSources));
+				const scale =
+					typeof params.researchScale === "string"
+						? stripQuotes(params.researchScale)
+						: "";
+				if (scale) flags.push("--research-scale", scale);
 			} else if (synthesize) flags.push("--synthesize");
 			if (typeof params.locale === "string" && params.locale)
 				flags.push("--locale", params.locale);

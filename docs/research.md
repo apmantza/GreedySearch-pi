@@ -6,17 +6,21 @@ Set `depth: "research"` to run GreedySearch's iterative research workflow.
 greedysearch({
   query: "Evaluate browser automation options for AI agents",
   depth: "research",
-  breadth: 3,
-  iterations: 2,
-  maxSources: 8,
+  researchScale: "standard",
 });
 ```
+
+`researchScale` is an optional preset: `quick` (breadth 1 × 1 round, 3
+sources), `standard` (3 × 2, 8 sources), `deep` (5 × 3, 12 sources). CLI
+scripts can still set the underlying knobs directly with
+`--breadth`/`--iterations`/`--max-sources` (explicit flags win over the
+preset).
 
 ## Workflow
 
 Research mode performs:
 
-1. Query complexity classification when breadth/iterations are not explicit.
+1. Query complexity classification when `researchScale` is not explicit.
 2. Action planning with Gemini.
 3. Fast all-engine child searches using the configured engine list.
 4. Direct URL fetches when useful.
@@ -25,8 +29,8 @@ Research mode performs:
 7. Final cited synthesis.
 8. Citation audit, URL reachability checks, and deterministic floor checks.
 
-Simple questions may take a single-pass path. Explicit `breadth` or
-`iterations` values always override classifier suggestions.
+Simple questions may take a single-pass path. An explicit `researchScale`
+(expanded to breadth/iterations) always overrides classifier suggestions.
 
 ## Bundle Layout
 

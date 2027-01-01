@@ -189,7 +189,48 @@ if (["", "all", "unit", "quick", "smoke", "synth"].includes(mode)) {
 			failMsg(`contract: alias ${alias} does not map like ${canonical}`);
 		}
 	}
-	// CLI-only flags must carry their real spelling (the CLI parses these).
+	// The 2026-12 trim collapsed breadth/iterations/maxSources and fullAnswer
+	// out of the tool surface (researchScale replaces the three; the tool path
+	// always requests --full). Guard the removal so a future edit cannot
+	// silently re-expose them in one surface only.
+	{
+		const removed = ["breadth", "iterations", "maxSources", "fullAnswer"];
+		const stillThere = removed.filter((n) => n in contract.TOOL_PARAMS);
+		if (stillThere.length === 0) passMsg("contract: trimmed params stay out of TOOL_PARAMS");
+		else failMsg(`trimmed param(s) still exposed: ${stillThere.join(", ")}`);
+		if (
+			contract.TOOL_PARAMS.researchScale?.kind === "enum" &&
+			JSON.stringify(contract.TOOL_PARAMS.researchScale.enum) ===
+				JSON.stringify(Object.keys(contract.RESEARCH_SCALE_PRESETS))
+		) {
+			passMsg("contract: researchScale enum matches presets");
+		} else {
+			failMsg("contract: researchScale enum does not match RESEARCH_SCALE_PRESETS keys");
+		}
+		// Enum values must be rendered as schema enum (not merely prose) on
+		// MCP, so a client validates the allowed set.
+		if (
+			Array.isArray(mcpSchema.properties.engine?.enum) &&
+			mcpSchema.properties.engine.enum.includes("all") &&
+			Array.isArray(mcpSchema.properties.researchScale?.enum)
+		) {
+			passMsg("contract: MCP schema renders enum constraints");
+		} else {
+			failMsg("contract: MCP schema missing enum constraint for engine/researchScale");
+		}
+		// Preset values must stay inside the research clamp ranges (1-5 / 1-3 / 3-12).
+		const outOfRange = Object.entries(contract.RESEARCH_SCALE_PRESETS).flatMap(
+			([name, p]) =>
+				p.breadth < 1 || p.breadth > 5 ||
+				p.iterations < 1 || p.iterations > 3 ||
+				p.maxSources < 3 || p.maxSources > 12
+					? [name]
+					: [],
+		);
+		if (outOfRange.length === 0) passMsg("contract: researchScale presets within clamp ranges");
+		else failMsg(`researchScale preset(s) out of range: ${outOfRange.join(", ")}`);
+	}
+
 	for (const [name, p] of Object.entries(contract.CLI_ONLY_PARAMS)) {
 		if (p.flag?.startsWith("--")) passMsg(`contract: cli-only ${name} flag well-formed`);
 		else failMsg(`contract: cli-only ${name} has malformed flag ${JSON.stringify(p.flag)}`);

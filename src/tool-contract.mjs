@@ -92,25 +92,11 @@ export const TOOL_PARAMS = {
 		desc: 'depth="research" runs the iterative research workflow (planned queries, fetched sources, cited bundle).',
 		cliDesc: "Research mode (legacy aliases: fast|standard|deep)",
 	},
-	breadth: {
-		kind: "number",
-		flag: "--breadth",
-		range: [1, 5],
-		toolDefault: 3,
-		desc: 'depth="research" only: research directions per round (1-5).',
-	},
-	iterations: {
-		kind: "number",
-		flag: "--iterations",
-		range: [1, 3],
-		toolDefault: 2,
-		desc: 'depth="research" only: research rounds (1-3).',
-	},
-	maxSources: {
-		kind: "number",
-		flag: "--max-sources",
-		range: [3, 12],
-		desc: 'depth="research" only: fetched-source cap (3-12).',
+	researchScale: {
+		kind: "enum",
+		flag: "--research-scale",
+		enum: ["quick", "standard", "deep"],
+		desc: 'depth="research" only: effort preset — quick (1 direction, 1 round), standard (3x2), deep (5x3). Omit to auto-classify.',
 	},
 	locale: {
 		kind: "string",
@@ -118,17 +104,22 @@ export const TOOL_PARAMS = {
 		cliEnv: "GREEDY_SEARCH_LOCALE",
 		desc: "Results language (e.g. en, de, fr).",
 	},
-	fullAnswer: {
-		kind: "boolean",
-		flag: "--full",
-		desc: "Return the full answer instead of a ~300-char preview.",
-	},
 	visible: {
 		kind: "boolean",
 		flag: "--visible",
 		cliEnv: "GREEDY_SEARCH_VISIBLE",
 		desc: "Use visible Chrome for this run (headless default); helps when a login/captcha needs solving.",
 	},
+};
+
+// Effort presets for the single researchScale knob. Each expands onto the
+// CLI's legacy per-axis knobs (--breadth/--iterations/--max-sources), which
+// stay CLI-only so scripts keep working. Omitting researchScale leaves all
+// three unset so the scale-aware classifier picks the effort.
+export const RESEARCH_SCALE_PRESETS = {
+	quick: { breadth: 1, iterations: 1, maxSources: 3 },
+	standard: { breadth: 3, iterations: 2, maxSources: 8 },
+	deep: { breadth: 5, iterations: 3, maxSources: 12 },
 };
 
 // CLI-only knobs — documented in --help, never exposed as tool/MCP params.
@@ -144,6 +135,10 @@ export const CLI_ONLY_PARAMS = {
 	"fetch-top-source": { flag: "--fetch-top-source", desc: "Fetch content from the top source" },
 	inline: { flag: "--inline", desc: "Output JSON to stdout (for piping)" },
 	stdin: { flag: "--stdin", desc: "Read query from stdin (avoids command-line leakage)" },
+	full: { flag: "--full", desc: "Return the full answer instead of a ~300-char preview" },
+	breadth: { flag: "--breadth <value>", desc: "Research directions per round (1-5); overrides --research-scale" },
+	iterations: { flag: "--iterations <value>", desc: "Research rounds (1-3); overrides --research-scale" },
+	"max-sources": { flag: "--max-sources <value>", desc: "Fetched-source cap (3-12); overrides --research-scale" },
 };
 
 // ── Renderers ───────────────────────────────────────────────────────────────
@@ -158,7 +153,8 @@ export function renderToolSchema(Type) {
 		let schema;
 		if (p.kind === "boolean") schema = Type.Boolean(base);
 		else if (p.kind === "number") schema = Type.Number(base);
-		else if (p.kind === "enum") schema = Type.String({ ...base });
+		else if (p.kind === "enum")
+			schema = Type.String({ ...base, ...(p.enum ? { enum: p.enum } : {}) });
 		else schema = Type.String(base);
 		props[name] = p.required ? schema : Type.Optional(schema);
 	}
@@ -170,6 +166,7 @@ export function renderMcpSchema() {
 	const props = {};
 	for (const [name, p] of Object.entries(TOOL_PARAMS)) {
 		const spec = { type: p.kind === "enum" ? "string" : p.kind, description: p.desc };
+		if (p.enum) spec.enum = p.enum;
 		if (p.toolDefault !== undefined) spec.default = p.toolDefault;
 		props[name] = spec;
 	}

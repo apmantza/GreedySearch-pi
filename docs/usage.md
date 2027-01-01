@@ -8,7 +8,7 @@ GreedySearch registers one Pi tool: `greedysearch`.
 greedysearch({ query: "React 19 changes" });
 greedysearch({ query: "React 19 changes", synthesize: true });
 greedysearch({ query: "Prisma vs Drizzle", engine: "perplexity" });
-greedysearch({ query: "What is Redis?", depth: "research", maxSources: 5 });
+greedysearch({ query: "What is Redis?", depth: "research", researchScale: "quick" });
 ```
 
 ## Parameters
@@ -16,7 +16,7 @@ greedysearch({ query: "What is Redis?", depth: "research", maxSources: 5 });
 ### Common
 
 - `query` — required search/research question.
-- `fullAnswer` — return complete engine output instead of a preview.
+- `locale` — results language (e.g. `en`, `de`, `fr`).
 - `visible` — use visible Chrome for this run (headless is the default;
   visible also helps when an engine needs a login/captcha solved
   interactively).
@@ -31,12 +31,15 @@ greedysearch({ query: "What is Redis?", depth: "research", maxSources: 5 });
   The legacy `fast` / `standard` / `deep` aliases were removed in 2.2.0 —
   use `synthesize: true` for a synthesis pass.
 
+The tool path always returns the full answer (the ~300-char preview is a
+CLI-only convenience: `--full`).
+
 ### Research
 
 - `depth: "research"` — run the iterative research workflow.
-- `breadth` — actions per round, 1-5.
-- `iterations` — rounds, 1-3.
-- `maxSources` — fetched source cap, 3-12.
+- `researchScale` — optional effort preset: `quick` (1 direction × 1 round,
+  ≤3 sources), `standard` (3×2, 8 sources), or `deep` (5×3, 12 sources).
+  Omit it and the scale-aware classifier picks the effort per query.
 
 ## Search Modes
 
