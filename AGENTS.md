@@ -172,16 +172,16 @@ Two subtle bugs to know about when modifying the extractor:
 
 ### Gemini
 
-Gemini uses a Material Design icon-based copy button (`button:has(mat-icon[data-mat-icon-name="copy"])`). The page has many copy icons (copy link, copy code, etc.), so the absolute last copy button is not always the assistant's response copy button.
+Google serves two page layouts at once, and one browser can get both within a minute (seen 2027-01-01). `extractors/gemini-page.mjs` reads either one and lists their markers; `test.mjs` checks it against the markup of both. Keep both until the old one is gone.
 
-`extractors/gemini.mjs` therefore:
+`extractors/gemini.mjs`:
 
-1. Waits for the latest `model-response` to have content, reading its answer body from `<message-content>` and using the response's `aria-busy` attribute to detect streaming. Do not use an innerText length threshold: the whole `model-response` innerText includes the locale-specific "Gemini said" label, so a short answer like `"Paris"` was 58 chars and never crossed the old 60-char bar, timing out the 45s wait and the 70s hard kill.
+1. Waits for the latest answer to have text and for Gemini to stop writing it. Do not use an innerText length threshold: in the old layout the whole `model-response` innerText includes the locale-specific "Gemini said" label, so a short answer like `"Paris"` was 58 chars and never crossed the old 60-char bar, timing out the 45s wait and the 70s hard kill.
 2. Keeps the Gemini tab foregrounded while waiting in headless all-mode.
-3. Clicks a copy button on the latest `model-response`, preferring non-code-block copy buttons so code snippets are not mistaken for the full answer.
-4. Falls back to the latest `model-response` innerText when clipboard content is empty, echoed, or much shorter than the DOM answer.
+3. Clicks the button that copies the latest answer. The page has many copy buttons (the question, code blocks, links), so the last one on the page is not always the right one.
+4. Falls back to the answer's text on the page when the clipboard is empty, echoes the question, or is much shorter than that text.
 
-The same `[data-message-author-role]`-style "find the response after the last user message" pattern used by ChatGPT would not work on Gemini because Gemini does not use `data-message-author-role` attributes — it uses custom elements `<user-query-content>` and `<model-response>`.
+The same `[data-message-author-role]`-style "find the response after the last user message" pattern used by ChatGPT would not work on Gemini because Gemini does not use `data-message-author-role` attributes — it marks turns with `<model-response>` or `[data-test-id="model-response"]`.
 
 ## Tests and smoke checks
 
