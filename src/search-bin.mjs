@@ -45,7 +45,7 @@ const clean = (value) =>
 export function searchCall(params) {
 	const research = clean(params.depth) === "research";
 	const engine = research ? "all" : clean(params.engine) || "all";
-	const synthesize = !research && engine === "all" && params.synthesize === true;
+	const synthesize = !research && engine === "all" && params.synthesize !== false;
 	const visible =
 		params.visible === true || process.env.GREEDY_SEARCH_VISIBLE === "1";
 	// Always the full answer: the CLI's ~300-char preview is for people, and

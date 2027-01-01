@@ -5,8 +5,8 @@ GreedySearch registers one Pi tool: `greedysearch`.
 ## Common Calls
 
 ```js
-greedysearch({ query: "React 19 changes" });
-greedysearch({ query: "React 19 changes", synthesize: true });
+greedysearch({ query: "Prisma or Drizzle for a small team on Postgres?" });
+greedysearch({ query: "Is WAL mode safe on a network drive?", synthesize: false });
 greedysearch({ query: "Prisma vs Drizzle", engine: "perplexity" });
 greedysearch({ query: "What is Redis?", depth: "research", researchScale: "quick" });
 ```
@@ -32,11 +32,12 @@ greedysearch({ query: "What is Redis?", depth: "research", researchScale: "quick
   `node bin/visible.mjs`) — the shared Chrome profile keeps the session
   for later headless runs. `engine: "all"` treats the wall as a
   non-fatal per-engine error and answers from the remaining engines.
-- `synthesize` — for `engine: "all"`, synthesize fetched sources with the
-  synthesizer configured in `~/.pi/greedyconfig` (`synthesizer` key).
+- `synthesize` — on by default for `engine: "all"`: the synthesizer configured in
+  `~/.pi/greedyconfig` (`synthesizer` key) combines the answers and fetched
+  sources, and says where the engines agree and differ. `false` returns the
+  separate answers, sooner. On the CLI it stays off without `--synthesize`.
 - `depth` — set to `"research"` to run the iterative research workflow.
-  The legacy `fast` / `standard` / `deep` aliases were removed in 2.2.0 —
-  use `synthesize: true` for a synthesis pass.
+  The legacy `fast` / `standard` / `deep` aliases were removed in 2.2.0.
 
 The tool path always returns the full answer (the ~300-char preview is a
 CLI-only convenience: `--full`).
@@ -89,7 +90,7 @@ pass through.
 - `perplexity`, `google`, `chatgpt`, `gemini`, … — with `engine: "all"`, each
   with its own `answer` and `sources`, or `error` as a text.
 - `_sources` — all engines' sources merged, best first, with ids such as `S1`.
-- `_synthesis` — one cited answer, with `synthesize` or research.
+- `_synthesis` — the combined, cited answer, with `agreement` and `differences`.
 - `_fetchedSources` — the sources' full text, in files at `contentPath`.
 
 Pi Roam refuses a result that breaks the schema, so declare only what always

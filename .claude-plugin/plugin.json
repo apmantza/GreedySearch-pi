@@ -1,7 +1,7 @@
 {
   "name": "greedysearch",
   "version": "1.7.4",
-  "description": "Multi-engine AI web search — Perplexity, Google AI, ChatGPT, and Gemini in parallel. No API keys needed.",
+  "description": "Ask a council of AIs for a second opinion: Perplexity, Google AI, ChatGPT and Gemini. Cited research for hard questions. No API keys.",
   "author": {
     "name": "Apostolos Mantzaris",
     "email": "apmantza@gmail.com"

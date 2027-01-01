@@ -124,18 +124,18 @@ if (["", "all", "unit", "quick", "smoke", "synth"].includes(mode)) {
 		const base = ["--inline", "--stdin", "--full"];
 		// Recurrence: each surface built these itself. One pushed --locale twice; Pi Roam always sent `en`.
 		for (const [label, params, expected] of [
-			["defaults", {}, ["all", ...base, "--headless"]],
+			["defaults: everyone, combined", {}, ["all", ...base, "--synthesize", "--headless"]],
 			["quoted engine (issue #2)", { engine: '"perplexity"' }, ["perplexity", ...base, "--headless"]],
-			["synthesis", { synthesize: true }, ["all", ...base, "--synthesize", "--headless"]],
+			["separate answers", { synthesize: false }, ["all", ...base, "--headless"]],
 			["no synthesis for one engine", { engine: "google", synthesize: true }, ["google", ...base, "--headless"]],
 			[
 				"research takes all engines and its own synthesis",
 				{ engine: "google", depth: '"research"', researchScale: '"quick"', synthesize: true },
 				["all", ...base, "--depth", "research", "--research-scale", "quick", "--headless"],
 			],
-			["scale without research", { researchScale: "deep" }, ["all", ...base, "--headless"]],
-			["language and window", { locale: "de", visible: true }, ["all", ...base, "--locale", "de", "--always-visible"]],
-			["empty language is the machine's", { locale: "" }, ["all", ...base, "--headless"]],
+			["scale without research", { researchScale: "deep" }, ["all", ...base, "--synthesize", "--headless"]],
+			["language and window", { locale: "de", visible: true }, ["all", ...base, "--synthesize", "--locale", "de", "--always-visible"]],
+			["empty language is the machine's", { locale: "" }, ["all", ...base, "--synthesize", "--headless"]],
 		])
 			same(`call: ${label}`, searchCall({ query: "secret", ...params }).args, expected);
 		same("call: a visible window reaches the CLI's environment", searchCall({ visible: true }).env.GREEDY_SEARCH_ALWAYS_VISIBLE, "1");

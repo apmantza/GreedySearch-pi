@@ -2,7 +2,7 @@
 
 Engineering principles: this project follows the project-neutral rules in https://github.com/apmantza/engineering-principles (PRINCIPLES.md); every agent harness on this machine carries a verbatim copy in its global instruction file. Read them first; this file adds only what is specific to this repository and wins on conflict.
 
-GreedySearch-pi is a Pi package/extension that registers the `greedysearch` tool. It automates a dedicated Chrome instance on port `9222` and queries AI/search engines through browser automation (Perplexity, Google AI, ChatGPT, Gemini, and opt-in research engines).
+GreedySearch-pi is a Pi package/extension that registers the `greedysearch` tool: a council of AIs to ask for a second opinion or cited research. It is not web search, and its wording must not say so. It automates a dedicated Chrome instance on port `9222` and queries AI/search engines through browser automation (Perplexity, Google AI, ChatGPT, Gemini, and opt-in research engines).
 
 ## Design goals
 

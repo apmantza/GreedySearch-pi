@@ -194,7 +194,10 @@ describe("a search in a session", () => {
 				assert.ok(content[0].text.includes(text), `${name}: ${content[0].text}`);
 			}
 			// Recurrence: merged sources have no `url`, and MCP linked each one to `undefined`.
-			if (script.ok) assert.ok(results.mcp.content[0].text.includes("[A](https://a.test/)"), results.mcp.content[0].text);
+			// The tool promises where they agree and differ, which MCP's text left out.
+			if (script.ok)
+				for (const part of ["[A](https://a.test/)", "Both say so.", "One is brief."])
+					assert.ok(results.mcp.content[0].text.includes(part), results.mcp.content[0].text);
 		}
 	});
 

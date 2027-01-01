@@ -1,5 +1,5 @@
 /**
- * greedysearch tool handler — multi-engine AI web search
+ * greedysearch tool handler — asks several AI engines and compares their answers
  */
 
 import { Type } from "@sinclair/typebox";
