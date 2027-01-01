@@ -13,17 +13,18 @@ import {
 import { runChildSearch } from "./child-search.mjs";
 import {
 	annotateFetchedSourcesWithIds,
-	auditCitations,
-	buildFinalReportPrompt,
+	extractEvidenceFromSources,
+} from "./research/evidence.mjs";
+import { auditCitations, runCitationUrlCheck } from "./research/citations.mjs";
+import { buildFinalReportPrompt } from "./research/report.mjs";
+import {
 	computeResearchFloor,
 	createQuestionLedger,
-	extractEvidenceFromSources,
 	questionProgress,
 	reconcileQuestionsFromSynthesis,
-	runCitationUrlCheck,
-	uniqueStrings,
-	writeResearchBundle,
-} from "./research.mjs";
+} from "./research/questions.mjs";
+import { uniqueStrings } from "./research/text.mjs";
+import { writeResearchBundle } from "./research/bundle.mjs";
 import { parseStructuredJson, reportFields } from "./synthesis.mjs";
 import { writeSourcesToFiles } from "./file-sources.mjs";
 import { fetchMultipleSources } from "./fetch-source.mjs";

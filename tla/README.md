@@ -66,7 +66,7 @@ cannot repeat, account blocks never trigger the first escalation.
 
 ## ResearchLedger.tla
 
-Open-question ledger + deterministic floor from `src/search/research.mjs`:
+Open-question ledger + deterministic floor from `src/search/research/questions.mjs`:
 `MAX_OPEN_FOLLOWUPS = 5` cap with oldest-first auto-resolution interleaved
 against collection, and the floor filter (original questions only) as the
 vacuity guard. Validated clean over 7.1M distinct states / 22M generated:

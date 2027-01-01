@@ -647,9 +647,7 @@ setTimeout(() => {}, 60000);
 	else failMsg("synthesizer: unexpected chatgpt start URL");
 
 	subsection("Research mode option/query normalization");
-	const { clampResearchOptions, normalizeResearchQueries } = await import(
-		"./src/search/research.mjs"
-	);
+	const { clampResearchOptions, normalizeResearchQueries } = await import("./src/search/research/queries.mjs");
 	const { ALL_ENGINES, DEFAULT_SYNTHESIZER, ENGINES, RESEARCH_ENGINES } =
 		await import("./src/search/constants.mjs");
 	if (RESEARCH_ENGINES.join(",") === ALL_ENGINES.join(",")) {
@@ -852,12 +850,8 @@ setTimeout(() => {}, 60000);
 	// ─── Phase 2: Quality Evaluator + Novelty Gate ────────────────────────
 
 	subsection("Novelty Gate — Jaccard similarity");
-	const {
-		jaccardSimilarity,
-		isDuplicateQuery,
-		tokenSet,
-		buildFallbackQueriesFromGaps,
-	} = await import("./src/search/research.mjs");
+	const { jaccardSimilarity, tokenSet } = await import("./src/search/research/text.mjs");
+	const { isDuplicateQuery, buildFallbackQueriesFromGaps } = await import("./src/search/research/queries.mjs");
 
 	// tokenSet basics
 	const tokens1 = tokenSet("hello world");
@@ -1118,9 +1112,7 @@ proc.on('close', code => {
 	// ─── Phase 3: Action Planner ──────────────────────────────────────────
 
 	subsection("Action Planner — validation & parsing");
-	const { validateAction, parseActionPlan, queriesToActions } = await import(
-		"./src/search/research.mjs"
-	);
+	const { validateAction, parseActionPlan, queriesToActions } = await import("./src/search/research/actions.mjs");
 
 	// validateAction
 	const validSearch = validateAction({
@@ -1213,9 +1205,8 @@ END_JSON`,
 	// ─── Phase 4: Citation Audit ──────────────────────────────────────────
 
 	subsection("Citation Audit");
-	const { auditCitations, dedupeSources, dedupeFetchedSources } = await import(
-		"./src/search/research.mjs"
-	);
+	const { auditCitations } = await import("./src/search/research/citations.mjs");
+	const { dedupeSources, dedupeFetchedSources } = await import("./src/search/research/evidence.mjs");
 
 	// Test with valid citations
 	const sources1 = [
@@ -1409,9 +1400,7 @@ END_JSON`,
 	}
 
 	subsection("Citation URL Reachability — checkCitationUrls");
-	const { checkCitationUrls, runCitationUrlCheck } = await import(
-		"./src/search/research.mjs"
-	);
+	const { checkCitationUrls, runCitationUrlCheck } = await import("./src/search/research/citations.mjs");
 
 	// Empty sources → ok
 	const emptyResult = await checkCitationUrls([]);
@@ -1468,7 +1457,7 @@ END_JSON`,
 	}
 
 	subsection("Provenance Sidecar — writeProvenanceSidecar");
-	const { writeProvenanceSidecar } = await import("./src/search/research.mjs");
+	const { writeProvenanceSidecar } = await import("./src/search/research/bundle.mjs");
 	const { rmSync } = await import("node:fs");
 	const { tmpdir } = await import("node:os");
 
@@ -1516,8 +1505,7 @@ END_JSON`,
 	}
 
 	subsection("Research Floor and Question Ledger");
-	const { computeResearchFloor, createQuestionLedger, updateQuestionLedger } =
-		await import("./src/search/research.mjs");
+	const { computeResearchFloor, createQuestionLedger, updateQuestionLedger } = await import("./src/search/research/questions.mjs");
 	const floorOk = computeResearchFloor({
 		sources: [
 			{ id: "S1", sourceType: "official-docs" },
@@ -1613,7 +1601,7 @@ END_JSON`);
 		);
 	}
 
-	const { parseGeminiJson } = await import("./src/search/research.mjs");
+	const { parseGeminiJson } = await import("./src/search/research/text.mjs");
 	let malformedJsonError = "";
 	try {
 		parseGeminiJson(
