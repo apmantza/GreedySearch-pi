@@ -1,6 +1,6 @@
 # Greedy Search
 
-Multi-engine AI web search and cited research for Pi Roam. Native plugin inside the `@apmantza/greedysearch-pi` package.
+Ask a council of AIs for a second opinion, or for cited research, from Pi Roam. It is not web search. Native plugin inside the `@apmantza/greedysearch-pi` package.
 
 ## Install
 
@@ -14,18 +14,18 @@ Requires Pi Roam 1.12+ and a machine with Google Chrome/Chromium available (Gree
 
 **Agent tool** (code mode): `greedysearch__tools__search`
 
-Searches the live web via Perplexity, Google AI, ChatGPT, and Gemini (no API keys). Optional Semantic Scholar is supported by the underlying engine config.
+Puts a question to Perplexity, Google AI, ChatGPT, and Gemini (no API keys) and combines their answers. Semantic Scholar can be added in the engine config.
 
-- `engine="all"` (default): fans out to configured engines and fetches top sources.
-- `synthesize: true`: adds a synthesis pass over multi-engine results.
+- `engine="all"` (default): asks the configured engines and fetches their top sources.
+- `synthesize: false`: returns the separate answers, without the combined one, sooner.
 - `depth: "research"`: runs iterative, cited research (long-running).
 - `visible: true`: uses a visible Chrome window for this run (useful for login/captcha).
 
 The tool returns typed JSON (the search envelope) with `ok`. When no engine answered, `ok` is false and `error.message` says why. It includes `_needsHumanVerification` when a manual challenge must be solved.
 
 ```js
-const r = await tools.greedysearch__tools__search({ query: "Cloudflare Turnstile headless detection", engine: "all" });
-return r._sources ?? r;
+const r = await tools.greedysearch__tools__search({ query: "SQLite or Postgres for a single-server web app with 50 writes per second?" });
+return r.ok ? r._synthesis : r.error;
 ```
 
 **Settings** (per workspace): enable/disable the tool, default language (empty: this machine's, as set by `/set-greedy-locale` or `GREEDY_SEARCH_LOCALE`), and default visible/headless mode.

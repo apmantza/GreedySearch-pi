@@ -112,6 +112,13 @@ function formatSummary(data) {
 	const synthesis = data._synthesis;
 	if (synthesis?.answer) {
 		lines.push(String(synthesis.answer));
+		if (synthesis.agreement?.summary)
+			lines.push(`\nAgreement: ${synthesis.agreement.summary}`);
+		if (synthesis.differences?.length > 0)
+			lines.push(
+				"\nWhere they differ:",
+				...synthesis.differences.map((difference) => `- ${difference}`),
+			);
 		lines.push(...sourceLines(data._sources, 8));
 		return lines.join("\n").trim();
 	}

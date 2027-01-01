@@ -11,7 +11,7 @@ export const messages = greedySearchPlugin.messages({
 		toolsNote: "Agents here and below may search the web with a local Chrome (no API keys).",
 		toolsHidden: "Off here: agents here and below get no Greedy Search tool.",
 		search: "Search",
-		searchLine: "Multi-engine web search (Perplexity, Google AI, ChatGPT, Gemini) and cited research.",
+		searchLine: "Ask Perplexity, Google AI, ChatGPT and Gemini for a second opinion, or for cited research.",
 		optionsHeading: "Options",
 		localeLabel: "Default locale",
 		localePlaceholder: "This machine's",
