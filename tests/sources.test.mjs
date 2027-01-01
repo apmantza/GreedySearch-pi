@@ -32,8 +32,7 @@ test("source ranking: docs outrank multi-engine Facebook/social source", () => {
 		},
 		"Lightpanda browser documentation",
 	).map(({ domain }) => domain);
-	assert.ok(domains.includes("facebook.com") && domains.includes("docs.example.com"), `${domains}`);
-	assert.ok(domains.indexOf("docs.example.com") < domains.indexOf("facebook.com"), `${domains}`);
+	assert.deepEqual(domains, ["docs.example.com", "example.com", "facebook.com", "facebook.com"]);
 });
 test("source ranking: semantic-scholar sources are indexed as academic", () => {
 	const [source] = buildSourceRegistry(
