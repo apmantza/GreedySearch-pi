@@ -61,7 +61,7 @@ describe("the table", async () => {
 describe("a new engine needs only an extractor and a row", () => {
 	const copy = projectCopy("src");
 	const table = copy.path("src", "engines.mjs");
-	const start = "export const ENGINES = {\n";
+	const start = "export const ENGINES = {";
 	const row = {
 		label: "Oracle",
 		aliases: ["o"],
@@ -73,7 +73,7 @@ describe("a new engine needs only an extractor and a row", () => {
 		retryVisible: true,
 		canSynthesize: true,
 	};
-	writeFileSync(table, readFileSync(table, "utf8").replace(start, `${start}\toracle: ${JSON.stringify(row)},\n`));
+	writeFileSync(table, readFileSync(table, "utf8").replace(start, `${start} oracle: ${JSON.stringify(row)},`));
 	mkdirSync(copy.path("extractors"));
 	const answerWith = (code) => writeFileSync(copy.path("extractors", "oracle.mjs"), code);
 
