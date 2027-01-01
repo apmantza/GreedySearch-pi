@@ -30,6 +30,15 @@ if (query.startsWith("slow with extractor")) {
 const unanswered = {
 	"all fail": { google: { error: "timed out" }, gemini: { error: "no input" }, _sources: [] },
 	"one fails": { google: { error: "timed out" }, gemini: { answer: "yes" }, _sources: [] },
+	"engine fails": { query, error: "timed out" },
+	// As the CLI has it with --synthesize: merged sources have a canonicalUrl and no url.
+	synthesis: {
+		google: { query, url: "https://g.test/", answer: "yes", sources: [{ url: "https://a.test/", title: "A" }] },
+		gemini: { error: "timed out" },
+		_sources: [{ id: "S1", canonicalUrl: "https://a.test/", title: "A", domain: "a.test", engines: ["google"], fetch: { ok: true, status: null, snippet: "a" } }],
+		_fetchedSources: [{ id: "S1", contentPath: "/tmp/s1.md" }],
+		_synthesis: { answer: "Yes [S1].", agreement: { level: "high", summary: "" }, claims: [{ claim: "Yes", support: "strong", sourceIds: ["S1"] }] },
+	},
 	"needs a person": { query, error: "blocked", _needsHumanVerification: { engines: ["chatgpt"], message: "Solve it." } },
 }[query];
 if (unanswered) {

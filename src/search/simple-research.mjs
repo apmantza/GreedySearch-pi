@@ -21,7 +21,7 @@ import {
 	runCitationUrlCheck,
 	writeResearchBundle,
 } from "./research.mjs";
-import { parseStructuredJson } from "./synthesis.mjs";
+import { parseStructuredJson, reportFields } from "./synthesis.mjs";
 import { writeSourcesToFiles } from "./file-sources.mjs";
 import { fetchMultipleSources } from "./fetch-source.mjs";
 import { runGeminiPrompt } from "./synthesis-runner.mjs";
@@ -170,6 +170,15 @@ function questionProgress(questions) {
 	const total = questions.length;
 	const closed = questions.filter((q) => q.status === "closed").length;
 	return { total, closed, open: Math.max(0, total - closed) };
+}
+
+/** Claims as a synthesis has them (normalizeSynthesisPayload), from the evidence itself. */
+export function claimsFrom(evidenceItems) {
+	return evidenceItems.slice(0, 4).map((ev) => ({
+		claim: ev.summary || ev.evidence || "",
+		support: "moderate",
+		sourceIds: [ev.sourceId || "S1"],
+	}));
 }
 
 /**
@@ -340,7 +349,7 @@ export async function runSimpleResearchMode({
 		// Build answer directly from evidence (no 2nd Gemini) — evidence already has sourceId, evidence, summary
 		const answerParts = evidenceItems.slice(0, 3).map((ev) => `${ev.summary || ev.evidence || ""} [${ev.sourceId || ev.id || "S1"}]`);
 		synthesis.answer = answerParts.join("\n\n");
-		synthesis.claims = evidenceItems.slice(0, 4).map((ev, i) => ({ id: `C${i + 1}`, text: ev.summary || ev.evidence || "", sourceIds: [ev.sourceId || "S1"] }));
+		synthesis.claims = claimsFrom(evidenceItems);
 		synthesis.synthesized = synthesis.claims.length > 0;
 		synthesis.agreement = { level: "supported", summary: "Built from extracted evidence." };
 	}
@@ -361,7 +370,7 @@ export async function runSimpleResearchMode({
 			progressTracker.endAction();
 			synthesis = {
 				...synthesis,
-				...(parseStructuredJson(rawReport?.answer || "") || {}),
+				...reportFields(parseStructuredJson(rawReport?.answer || "")),
 			};
 			synthesis.synthesized =
 				Array.isArray(synthesis.claims) && synthesis.claims.length > 0;

@@ -3,7 +3,10 @@
  */
 
 import { Type } from "@sinclair/typebox";
+import { formatResults } from "../formatters/results.js";
+import { type SearchParams, searchCall } from "../search-bin.mjs";
 import {
+	OUTPUT_SCHEMA,
 	renderToolSchema,
 	TOOL_DESCRIPTION,
 	TOOL_NAME,
@@ -13,28 +16,15 @@ import {
 type ExtensionAPI = {
 	registerTool(tool: Record<string, unknown>): void;
 };
-import { formatResults } from "../formatters/results.js";
 import {
 	ALL_ENGINES,
 	cdpAvailable,
 	cdpMissingResult,
-	errorResult,
 	makeProgressTracker,
-	runSearch,
-	stripQuotes,
+	runWithProgress,
 	type ProgressUpdate,
 	type ToolResult,
 } from "./shared.js";
-
-type GreedySearchParams = {
-	query: string;
-	engine?: string;
-	synthesize?: boolean;
-	depth?: "research" | string;
-	researchScale?: "quick" | "standard" | "deep" | string;
-	locale?: string;
-	visible?: boolean;
-};
 
 type ToolTheme = {
 	fg(style: string, text: string): string;
@@ -47,11 +37,15 @@ type RenderState = {
 };
 
 class Text {
-	constructor(
-		private text: string,
-		private paddingX = 0,
-		private paddingY = 0,
-	) {}
+	private text: string;
+	private paddingX: number;
+	private paddingY: number;
+
+	constructor(text: string, paddingX = 0, paddingY = 0) {
+		this.text = text;
+		this.paddingX = paddingX;
+		this.paddingY = paddingY;
+	}
 
 	render(width: number): string[] {
 		const horizontal = " ".repeat(this.paddingX);
@@ -82,69 +76,34 @@ export function registerGreedySearchTool(pi: ExtensionAPI, baseDir: string) {
 		description: TOOL_DESCRIPTION,
 		promptSnippet: TOOL_PROMPT_SNIPPET,
 		parameters: renderToolSchema(Type),
+		outputSchema: OUTPUT_SCHEMA,
 		execute: async (
 			_toolCallId: string,
-			params: GreedySearchParams,
+			params: SearchParams,
 			signal?: AbortSignal,
 			onUpdate?: (update: ProgressUpdate) => void,
 		) => {
-			const { query } = params;
-			const engine = stripQuotes(params.engine ?? "all") || "all";
-			const depthRaw = stripQuotes(params.depth ?? "") as "research" | "";
-			const researchMode = depthRaw === "research";
-			const synthesize = engine === "all" && params.synthesize === true;
-			const effectiveEngine = researchMode ? "all" : engine;
-			const env = process.env as Record<string, string | undefined>;
-			const visible =
-				params.visible === true || env.GREEDY_SEARCH_VISIBLE === "1";
-			const headless = !visible;
-
 			if (!cdpAvailable(baseDir)) return cdpMissingResult();
 
-			const flags: string[] = [];
-			// Always request the full answer on the tool path: the ~300-char preview
-			// is for human CLI output and silently truncates what an agent reasons
-			// over. The CLI keeps --full as a CLI-only flag.
-			flags.push("--full");
-			if (researchMode) {
-				flags.push("--depth", "research");
-				const scale =
-					typeof params.researchScale === "string"
-						? stripQuotes(params.researchScale)
-						: "";
-				if (scale) flags.push("--research-scale", scale);
-			} else if (synthesize) flags.push("--synthesize");
-			if (typeof params.locale === "string" && params.locale)
-				flags.push("--locale", params.locale);
-
+			const { engine, research, synthesize } = searchCall(params);
 			const onProgress = makeProgressTracker(
-				effectiveEngine === "all" ? ALL_ENGINES : [effectiveEngine],
+				engine === "all" ? ALL_ENGINES : [engine],
 				onUpdate,
-				researchMode ? "Researching" : "Searching",
-				synthesize && effectiveEngine === "all",
-				query,
+				research ? "Researching" : "Searching",
+				synthesize,
+				params.query,
 			);
 
-			try {
-				const data = await runSearch(
-					effectiveEngine,
-					query,
-					flags,
-					signal,
-					onProgress,
-					{ headless },
-				);
-				const text = formatResults(effectiveEngine, data);
-				return {
-					content: [{ type: "text", text: text || "No results returned." }],
-					details: { raw: data },
-				};
-			} catch (e) {
-				return errorResult("Search failed", e);
-			}
+			const data = await runWithProgress(params, signal, onProgress);
+			return {
+				content: [{ type: "text", text: formatResults(engine, data) || "No results returned." }],
+				details: { raw: data },
+				structuredContent: data,
+				...(data.ok ? {} : { isError: true }),
+			};
 		},
 
-		renderCall(args: Partial<GreedySearchParams>, theme: ToolTheme) {
+		renderCall(args: Partial<SearchParams>, theme: ToolTheme) {
 			const q = (args.query || "").slice(0, 60);
 			const qDisplay = q.length < (args.query || "").length ? `${q}...` : q;
 			const engineDisplay =

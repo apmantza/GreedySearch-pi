@@ -97,57 +97,56 @@ function checkJson(file, checkFn) {
 if (["", "all", "unit", "quick", "smoke", "synth"].includes(mode)) {
 	section("🧪 Unit Tests");
 
-	subsection("stripQuotes — param double-escaping workaround (issue #2)");
-	// Inlined from src/tools/shared.ts — importing the .ts file from
-	// test.mjs works at the project root (Node strips types) but fails
-	// when test.mjs runs from the installed tarball in node_modules
-	// (ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING). Keep in sync with
-	// src/tools/shared.ts.
-	const stripQuotes = (val) => String(val ?? "").replace(/^"|"$/g, "");
+	subsection("Tool call → CLI arguments, for Pi, MCP and Pi Roam");
+	{
+		const { searchCall } = await import("./src/search-bin.mjs");
+		const same = (label, got, expected) =>
+			JSON.stringify(got) === JSON.stringify(expected)
+				? passMsg(label)
+				: failMsg(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(got)}`);
+		const saved = process.env.GREEDY_SEARCH_VISIBLE;
+		delete process.env.GREEDY_SEARCH_VISIBLE;
+		const base = ["--inline", "--stdin", "--full"];
+		// Recurrence: each surface built these itself. One pushed --locale twice; Pi Roam always sent `en`.
+		for (const [label, params, expected] of [
+			["defaults", {}, ["all", ...base, "--headless"]],
+			["quoted engine (issue #2)", { engine: '"perplexity"' }, ["perplexity", ...base, "--headless"]],
+			["synthesis", { synthesize: true }, ["all", ...base, "--synthesize", "--headless"]],
+			["no synthesis for one engine", { engine: "google", synthesize: true }, ["google", ...base, "--headless"]],
+			[
+				"research takes all engines and its own synthesis",
+				{ engine: "google", depth: '"research"', researchScale: '"quick"', synthesize: true },
+				["all", ...base, "--depth", "research", "--research-scale", "quick", "--headless"],
+			],
+			["scale without research", { researchScale: "deep" }, ["all", ...base, "--headless"]],
+			["language and window", { locale: "de", visible: true }, ["all", ...base, "--locale", "de", "--always-visible"]],
+			["empty language is the machine's", { locale: "" }, ["all", ...base, "--headless"]],
+		])
+			same(`call: ${label}`, searchCall({ query: "secret", ...params }).args, expected);
+		same("call: a visible window reaches the CLI's environment", searchCall({ visible: true }).env.GREEDY_SEARCH_ALWAYS_VISIBLE, "1");
+		if (saved !== undefined) process.env.GREEDY_SEARCH_VISIBLE = saved;
 
-	const stripCases = [
-		// [input, expected, label]
-		['"all"', "all", 'double-escaped enum: \\"all\\"'],
-		['"standard"', "standard", 'double-escaped enum: \\"standard\\"'],
-		['"deep"', "deep", 'double-escaped enum: \\"deep\\"'],
-		["all", "all", "already clean: all"],
-		["standard", "standard", "already clean: standard"],
-		["", "", "empty string"],
-	];
-	for (const [input, expected, label] of stripCases) {
-		const got = stripQuotes(input);
-		if (got === expected) passMsg(`stripQuotes: ${label}`);
-		else failMsg(`stripQuotes: ${label} — expected "${expected}", got "${got}"`);
-	}
-
-	subsection("Tool param normalization — greedy_search engine/depth");
-	const normalizeEnum = (val, fallback) =>
-		stripQuotes(val ?? fallback) || fallback;
-
-	const normCases = [
-		// [raw, fallback, expected, label]
-		['"all"', "all", "all", 'engine \\"all\\" (double-escaped)'],
-		[
-			'"perplexity"',
-			"all",
-			"perplexity",
-			'engine \\"perplexity\\" (double-escaped)',
-		],
-		[
-			'"standard"',
-			"standard",
-			"standard",
-			'depth \\"standard\\" (double-escaped)',
-		],
-		['"deep"', "standard", "deep", 'depth \\"deep\\" (double-escaped)'],
-		[undefined, "all", "all", "engine undefined → default"],
-		[undefined, "standard", "standard", "depth undefined → default"],
-		["gemini", "all", "gemini", "engine clean string"],
-	];
-	for (const [raw, fallback, expected, label] of normCases) {
-		const got = normalizeEnum(raw, fallback);
-		if (got === expected) passMsg(`normalize: ${label}`);
-		else failMsg(`normalize: ${label} — expected "${expected}", got "${got}"`);
+		// Recurrence: simple research wrote claims as {text}, which every reader took for a blank claim.
+		const { claimsFrom } = await import("./src/search/simple-research.mjs");
+		same("claims from evidence have the synthesis shape", claimsFrom([{ summary: "x", sourceId: "S2" }]), [
+			{ claim: "x", support: "moderate", sourceIds: ["S2"] },
+		]);
+		// Pi Roam refuses a result that breaks the declared schema, so one odd field would lose the whole report.
+		const { reportFields } = await import("./src/search/synthesis.mjs");
+		same(
+			"a report's odd fields are put right or left out",
+			reportFields({ answer: 7, agreement: "high", caveats: "one", differences: [null, "d"], claims: ["a", { text: "no" }, { claim: "b", sourceIds: "S1" }], error: {} }),
+			{
+				caveats: ["one"],
+				differences: ["d"],
+				claims: [
+					{ claim: "a", support: "moderate", sourceIds: [] },
+					{ claim: "b", sourceIds: ["S1"], support: "moderate" },
+				],
+			},
+		);
+		const report = { answer: "x", agreement: { level: "high", summary: "s" } };
+		same("a well-formed report is kept", reportFields(report), report);
 	}
 
 	subsection("Tool contract parity — one layer feeds tool/MCP/CLI");
@@ -234,24 +233,6 @@ if (["", "all", "unit", "quick", "smoke", "synth"].includes(mode)) {
 	for (const [name, p] of Object.entries(contract.CLI_ONLY_PARAMS)) {
 		if (p.flag?.startsWith("--")) passMsg(`contract: cli-only ${name} flag well-formed`);
 		else failMsg(`contract: cli-only ${name} has malformed flag ${JSON.stringify(p.flag)}`);
-	}
-	// The pi handler translates tool params into search.mjs flags by hand.
-	// Each flag must be pushed at most once; a duplicated push is invisible to
-	// the CLI (last-wins) but signals drift between the handler and the
-	// contract. Recurrence: the 2026-12 sweep found `--locale` pushed twice
-	// (one copy per edit round) and nothing failed.
-	{
-		const handlerSrc = readFileSync(
-			join(__dir, "src/tools/greedy-search-handler.ts"),
-			"utf8",
-		);
-		const pushed = [...handlerSrc.matchAll(/flags\.push\(\s*"(--[a-z-]+)"/g)].map(
-			(m) => m[1],
-		);
-		const seen = new Set();
-		const dups = pushed.filter((f) => (seen.has(f) ? true : (seen.add(f), false)));
-		if (dups.length === 0) passMsg("contract: each handler flag pushed once");
-		else failMsg(`handler pushes duplicate flag(s): ${[...new Set(dups)].join(", ")}`);
 	}
 
 	subsection("Headless → visible auto-retry detection");

@@ -12,7 +12,7 @@
 // or via the project-scope .mcp.json checked into the repo root.
 
 import { createInterface } from "node:readline";
-import { runSearchCli, SEARCH_BIN } from "../src/search-bin.mjs";
+import { runSearch, SEARCH_BIN } from "../src/search-bin.mjs";
 
 
 const PROTOCOL_VERSION = "2025-06-18";
@@ -42,7 +42,7 @@ function sendError(id, code, message, data) {
 // Rendered from the shared contract (src/tool-contract.mjs) so the MCP
 // surface always matches the pi tool and CLI help.
 
-import { renderMcpSchema, TOOL_DESCRIPTION, TOOL_NAME } from "../src/tool-contract.mjs";
+import { OUTPUT_SCHEMA, renderMcpSchema, TOOL_DESCRIPTION, TOOL_NAME } from "../src/tool-contract.mjs";
 
 const GREEDY_SEARCH_SCHEMA = renderMcpSchema();
 
@@ -64,6 +64,7 @@ const TOOLS = [
 		name: TOOL_NAME,
 		description: TOOL_DESCRIPTION,
 		inputSchema: GREEDY_SEARCH_SCHEMA,
+		outputSchema: OUTPUT_SCHEMA,
 	},
 	{
 		name: "greedy_fetch",
@@ -75,56 +76,12 @@ const TOOLS = [
 ];
 
 // ── greedysearch implementation ───────────────────────────────────────
-// Same flags/env contract as src/tools/shared.ts runSearch().
-
-function buildSearchFlags(args) {
-	const engine = String(args.engine ?? "all").trim() || "all";
-	const depthRaw = String(args.depth ?? "").trim();
-	const researchMode = depthRaw === "research";
-	const synthesize = engine === "all" && args.synthesize === true;
-	const effectiveEngine = researchMode ? "all" : engine;
-	const visible = args.visible === true || process.env.GREEDY_SEARCH_VISIBLE === "1";
-
-	const flags = [];
-	// Always full answer on the tool path (see greedy-search-handler.ts).
-	flags.push("--full");
-
-	if (researchMode) {
-		flags.push("--depth", "research");
-		const scale = String(args.researchScale ?? "").trim();
-		if (scale) flags.push("--research-scale", scale);
-	} else if (synthesize) {
-		flags.push("--synthesize");
-	}
-	if (typeof args.locale === "string" && args.locale) {
-		flags.push("--locale", args.locale);
-	}
-	if (visible) flags.push("--always-visible");
-	else flags.push("--headless");
-
-	return { engine: effectiveEngine, flags, visible };
-}
-
-function runSearch(query, args, signal) {
-	const { engine, flags, visible } = buildSearchFlags(args);
-	const env = { ...process.env };
-	if (visible) {
-		env.GREEDY_SEARCH_VISIBLE = "1";
-		env.GREEDY_SEARCH_ALWAYS_VISIBLE = "1";
-	}
-	// Progress lines go to our own stderr for visibility, never stdout.
-	return runSearchCli([engine, "--inline", "--stdin", ...flags], query, {
-		env,
-		signal,
-		onLine: log,
-	});
-}
 
 // Minimal inline formatter — intentionally not importing the .ts formatter
 // (src/formatters/results.ts) to keep this a dependency-free, pure-.mjs
 // server. Produces a compact human-readable summary; full structured data
 // is still returned as JSON alongside it.
-function formatSummary(engine, data) {
+function formatSummary(data) {
 	const lines = [];
 	const needsHuman = data._needsHumanVerification;
 	if (needsHuman) {
@@ -137,6 +94,11 @@ function formatSummary(engine, data) {
 		);
 	}
 
+	if (!data.ok) {
+		lines.push(`Error: ${data.error.message}`);
+		return lines.join("\n").trim();
+	}
+
 	const synthesis = data._synthesis;
 	if (synthesis?.answer) {
 		lines.push(String(synthesis.answer));
@@ -144,7 +106,7 @@ function formatSummary(engine, data) {
 		if (sources.length > 0) {
 			lines.push("\nSources:");
 			for (const s of sources.slice(0, 8)) {
-				lines.push(`- [${s.title || s.url}](${s.url})`);
+				lines.push(`- [${s.title || s.canonicalUrl}](${s.canonicalUrl})`);
 			}
 		}
 		return lines.join("\n").trim();
@@ -192,13 +154,15 @@ async function callGreedySearch(args, signal) {
 	if (!args || typeof args.query !== "string" || !args.query.trim()) {
 		throw new Error("query is required");
 	}
-	const data = await runSearch(args.query, args, signal);
-	const summary = formatSummary(args.engine ?? "all", data);
+	// Progress lines go to our own stderr for visibility, never stdout.
+	const data = await runSearch(args, { signal, onLine: log });
 	return {
 		content: [
-			{ type: "text", text: summary || "No results returned." },
+			{ type: "text", text: formatSummary(data) },
 			{ type: "text", text: JSON.stringify(data) },
 		],
+		structuredContent: data,
+		...(data.ok ? {} : { isError: true }),
 	};
 }
 

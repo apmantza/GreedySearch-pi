@@ -2,10 +2,15 @@
 // scripts/test-pi-roam-plugin.mjs, which puts the stand-in in the place of bin/search.mjs.
 
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
 import { after, before, beforeEach, describe, it } from "node:test";
+import { pathToFileURL } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import type { TestHarness, TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { ask, giveSettings, lastResult, root, server, session, value } from "./session.ts";
@@ -49,6 +54,38 @@ const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 async function logHas(event: string): Promise<void> {
 	for (let i = 0; i < 200 && !events().includes(event); i++) await pause(50);
 	assert.ok(events().includes(event), `no "${event}" in ${events().join(", ")}`);
+}
+
+/** One call of the MCP server, which ends with its input: that stays open until the answer. */
+async function overMcp(query: string): Promise<any> {
+	const mcp = spawn(process.execPath, [join(root, "bin/mcp.mjs")], { stdio: ["pipe", "pipe", "ignore"] });
+	const call = { name: "greedysearch", arguments: { query } };
+	mcp.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: call })}\n`);
+	const [line] = (await once(createInterface({ input: mcp.stdout }), "line")) as [string];
+	mcp.stdin.end();
+	return JSON.parse(line).result;
+}
+
+/** The tool as the Pi extension registers it. Pi's loader finds `./x.ts` for `./x.js`; Node needs telling. */
+async function piTool(): Promise<any> {
+	const hooks = registerHooks({
+		resolve: (name, from, next) => {
+			try {
+				return next(name, from);
+			} catch (error) {
+				if (!name.startsWith(".") || !name.endsWith(".js")) throw error;
+				return next(name.replace(/js$/, "ts"), from);
+			}
+		},
+	});
+	try {
+		const { registerGreedySearchTool } = await import(pathToFileURL(join(root, "src/tools/greedy-search-handler.ts")).href);
+		let tool: unknown;
+		registerGreedySearchTool({ registerTool: (given: unknown) => (tool = given) }, root);
+		return tool;
+	} finally {
+		hooks.deregister();
+	}
 }
 
 describe("a search in a session", () => {
@@ -134,11 +171,42 @@ describe("a search in a session", () => {
 			await logHas("start slow a");
 			await giveSettings(t, h, "de", settings);
 			await asked;
-			const locales = logged().filter(({ event }) => event === "start").map(({ args }) => args[args.indexOf("--locale") + 1]);
-			assert.deepEqual(locales, ["en", "de"]);
+			const locales = logged().filter(({ event }) => event === "start").map(({ args }) => args.includes("--locale") && args[args.indexOf("--locale") + 1]);
+			// No language of its own: the CLI then takes the machine's, which the plugin used to override with `en`.
+			assert.deepEqual(locales, [false, "de"]);
 		} finally {
 			await h.close(context);
 		}
+	});
+
+	// Recurrence: the schema was "any object", so nobody was told the fields; Pi and MCP gave no typed result at all.
+	it("gives Pi, MCP and a Pi Roam script the same typed result", async () => {
+		const pi = await piTool();
+		const said = { synthesis: "Yes [S1]", "engine fails": "timed out", "all fail": "no input", fails: "no engine answered" };
+		for (const [query, text] of Object.entries(said)) {
+			// Pi Roam itself refuses a value that breaks the declared schema.
+			const script = await value(one, `return await ${search(query)};`);
+			assert.equal(script.ok, query === "synthesis", JSON.stringify(script));
+			const results = { mcp: await overMcp(query), pi: await pi.execute("1", { query }) };
+			for (const [name, { structuredContent, isError = false, content }] of Object.entries<any>(results)) {
+				assert.deepEqual(structuredContent, script, `${name}: ${query}`);
+				assert.equal(isError, !script.ok, `${name}: ${query}`);
+				assert.ok(content[0].text.includes(text), `${name}: ${content[0].text}`);
+			}
+			// Recurrence: merged sources have no `url`, and MCP linked each one to `undefined`.
+			if (script.ok) assert.ok(results.mcp.content[0].text.includes("[A](https://a.test/)"), results.mcp.content[0].text);
+		}
+	});
+
+	// Recurrence: the card of a failed search said only "No results returned."
+	it("tells the reader why no engine answered", async () => {
+		// A script gets only the structured result; the text beside it is the tool's own to give.
+		const { durable } = await one.harness(context);
+		const { callable } = await (await durable.root(context)).agent(context);
+		const tool = callable.find(({ name }) => name === "greedysearch__tools__search")!;
+		const call = { conversationId: "c", callId: "1", taskId: "t" } as never;
+		const { output } = await tool.execute({ query: "engine fails" }, call, context);
+		assert.match(JSON.stringify(output), /Error: timed out/);
 	});
 
 	it("reports a failed CLI as an error and lets the next search run", async () => {

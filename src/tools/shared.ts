@@ -4,7 +4,7 @@
 
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { runSearchCli } from "../search-bin.mjs";
+import { runSearch, type SearchParams, type SearchResult, searchCall } from "../search-bin.mjs";
 import type { ProgressUpdate, ToolResult } from "../types.js";
 
 export type { ProgressUpdate, ToolResult } from "../types.js";
@@ -13,11 +13,6 @@ export type { ProgressUpdate, ToolResult } from "../types.js";
 // constants.mjs reads ~/.pi/greedyconfig for user overrides.
 import { ALL_ENGINES } from "../search/constants.mjs";
 export { ALL_ENGINES };
-
-/** Strip surrounding double-quotes that some framework versions inject into string params */
-export function stripQuotes(val: string): string {
-	return val.replace(/^"|"$/g, "");
-}
 
 /**
  * Check if the CDP module is available in the package directory
@@ -42,17 +37,6 @@ export function cdpMissingResult(): ToolResult {
 	};
 }
 
-/**
- * Create an error result with a message
- */
-export function errorResult(prefix: string, e: unknown): ToolResult {
-	const msg = e instanceof Error ? e.message : String(e);
-	return {
-		content: [{ type: "text", text: `${prefix}: ${msg}` }],
-		details: {} as Record<string, unknown>,
-	};
-}
-
 /** Progress update for a single engine finishing/failing */
 type EngineProgress = {
 	type: "engine";
@@ -73,30 +57,13 @@ type TurnProgress = {
 };
 
 /**
- * Spawn search.mjs and collect JSON results, with progress streaming via stderr.
- * Shared by GreedySearch tool handlers.
+ * Runs a search and turns the CLI's stderr lines into progress updates.
  */
-export async function runSearch(
-	engine: string,
-	query: string,
-	flags: string[],
+export async function runWithProgress(
+	params: SearchParams,
 	signal?: AbortSignal,
 	onProgress?: (update: EngineProgress | TextProgress | TurnProgress) => void,
-	options: { headless?: boolean } = {},
-): Promise<Record<string, unknown>> {
-	const { headless = true } = options;
-	const allFlags = [...flags];
-	// Headless is default — only skip if explicitly false or GREEDY_SEARCH_VISIBLE=1
-	if (headless !== false && process.env.GREEDY_SEARCH_VISIBLE !== "1")
-		allFlags.push("--headless");
-	if (headless === false) allFlags.push("--always-visible");
-	// Propagate visibility preference via env (--headless flag is informational;
-	// the actual headless control in search.mjs / launch.mjs reads the env var).
-	const env = { ...process.env };
-	if (headless === false) {
-		env.GREEDY_SEARCH_VISIBLE = "1";
-		env.GREEDY_SEARCH_ALWAYS_VISIBLE = "1";
-	}
+): Promise<SearchResult> {
 	// Match PROGRESS lines for any known engine.
 	const ENGINE_PROGRESS_RE =
 		/^PROGRESS:(perplexity|google|chatgpt|gemini|semantic-scholar|semanticscholar|s2):(done|error|needs-human)$/;
@@ -151,15 +118,11 @@ export async function runSearch(
 		}
 	};
 
-	const result = await runSearchCli(
-		[engine, "--inline", "--stdin", ...allFlags],
-		query,
-		{ env, signal, onLine },
-	);
-	// For single-engine calls, signal completion so the progress
-	// tracker can mark the engine as done.
+	const result = await runSearch(params, { signal, onLine });
+	const { engine } = searchCall(params);
+	// For single-engine calls, tell the progress tracker how the engine ended.
 	if (onProgress && engine !== "all") {
-		onProgress({ type: "engine", engine, status: "done" as const });
+		onProgress({ type: "engine", engine, status: result.ok ? "done" : "error" });
 	}
 	return result;
 }

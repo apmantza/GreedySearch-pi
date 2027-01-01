@@ -75,3 +75,22 @@ in normal `engine: "all"` fan-out.
 
 Deep research child searches reuse the configured `engines` list and pass query
 text through stdin to avoid leaking prompts in process arguments.
+
+## Results
+
+On Pi, MCP and Pi Roam a call returns readable text and the same data as typed
+fields (`structuredContent` on Pi and MCP, the tool's value on Pi Roam).
+`OUTPUT_SCHEMA` in `src/tool-contract.mjs` declares them; fields it does not name
+pass through.
+
+- `ok` — whether any engine answered. If not, `error` has `code`, `message` and
+  `retryable`, and the result is marked as an error.
+- `answer`, `sources` — with one engine.
+- `perplexity`, `google`, `chatgpt`, `gemini`, … — with `engine: "all"`, each
+  with its own `answer` and `sources`, or `error` as a text.
+- `_sources` — all engines' sources merged, best first, with ids such as `S1`.
+- `_synthesis` — one cited answer, with `synthesize` or research.
+- `_fetchedSources` — the sources' full text, in files at `contentPath`.
+
+Pi Roam refuses a result that breaks the schema, so declare only what always
+holds, and clean what a model writes before it gets there (`reportFields()`).
