@@ -207,6 +207,7 @@ async function main() {
 
 	const ready = await waitForPort();
 	if (!ready) {
+		proc.kill("SIGKILL"); // it would hold the profile, and no other Chrome could start
 		console.error("Chrome did not become ready within 15s.");
 		process.exit(1);
 	}

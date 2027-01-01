@@ -51,6 +51,11 @@ describe("searches from the CLI and MCP", () => {
 	});
 
 	const message = (fields) => `${JSON.stringify({ jsonrpc: "2.0", ...fields })}\n`;
+	const toolCall = message({
+		id: 7,
+		method: "tools/call",
+		params: { name: "greedysearch", arguments: { query: "x", engine: "google" } },
+	});
 	for (const [name, { args, input, cancel }] of Object.entries({
 		CLI: {
 			args: ["bin/search.mjs", "google", "--inline", "--stdin"],
@@ -59,15 +64,17 @@ describe("searches from the CLI and MCP", () => {
 		},
 		MCP: {
 			args: ["bin/mcp.mjs"],
-			input: message({
-				id: 7,
-				method: "tools/call",
-				params: { name: "greedysearch", arguments: { query: "x", engine: "google" } },
-			}),
+			input: toolCall,
 			cancel: (proc) =>
 				proc.stdin.write(
 					message({ method: "notifications/cancelled", params: { requestId: 7 } }),
 				),
+		},
+		// Recurrence: a server ended by a signal left its search running.
+		"a killed MCP server": {
+			args: ["bin/mcp.mjs"],
+			input: toolCall,
+			cancel: (proc) => proc.kill(),
 		},
 	})) {
 		let proc;
