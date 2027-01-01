@@ -30,7 +30,7 @@ findings are genuine rather than model artifacts.
 
 ## ChromeLifecycle.tla
 
-Abstracts `bin/launch.mjs` (ghost cleanup, spawn, PID/mode-marker files,
+Abstracts `bin/launch.mjs` as it was before `src/search/launcher.mjs` (ghost cleanup, spawn, PID/mode-marker files,
 ready timeout, mode-flip kill) plus the visible-recovery kill in
 `bin/search.mjs`, with process identity = spawning invocation. Every kill is a
 decide/execute pair (`pendingKill`) so interleavings inside the TOCTOU window

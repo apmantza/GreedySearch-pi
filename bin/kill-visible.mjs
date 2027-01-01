@@ -1,15 +1,6 @@
 #!/usr/bin/env node
-// kill-visible.mjs — force-stop any visible GreedySearch Chrome on port 9222.
-// Uses launch-visible.mjs because it has the strongest PID + port cleanup path.
+// kill-visible.mjs — stop GreedySearch's own Chrome, as `visible.mjs --kill` does.
 
-import { spawn } from "node:child_process";
+import { chromeCommand } from "../src/search/launcher.mjs";
 
-const launchVisibleBin = new URL(
-	"./launch-visible.mjs",
-	import.meta.url,
-).pathname.replace(/^\/([A-Z]:)/, "$1");
-
-const proc = spawn(process.execPath, [launchVisibleBin, "--kill"], {
-	stdio: "inherit",
-});
-proc.on("close", (code) => process.exit(code ?? 0));
+await chromeCommand("--kill");

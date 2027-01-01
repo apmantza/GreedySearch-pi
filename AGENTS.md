@@ -55,11 +55,12 @@ Chrome lifecycle helpers:
 ```bash
 node bin/visible.mjs              # launch visible GreedySearch Chrome
 node bin/visible.mjs --status
-node bin/visible.mjs --kill       # strong visible/port cleanup
-node bin/kill-visible.mjs         # same strong cleanup path
+node bin/visible.mjs --kill       # stop it, visible or headless
 node bin/launch.mjs --headless
-node bin/launch.mjs --kill
+node bin/launch.mjs --kill        # the same as visible.mjs --kill
 ```
+
+All of these are thin: `src/search/launcher.mjs` is the one place that finds, starts and stops Chrome, and searches stop it through there too. Stopping asks Chrome to close first, so that a fresh sign-in reaches the disk. `bin/launch-visible.mjs`, `bin/kill-visible.mjs` and `bin/gschrome.mjs` are older names, kept for scripts that use them.
 
 Inside Pi, user-facing commands are registered:
 
@@ -231,7 +232,7 @@ node bin/search.mjs perplexity --inline --stdin --fast --visible <<'EOF'
 hello world smoke test
 EOF
 
-node bin/launch.mjs --kill || node bin/kill-visible.mjs
+node bin/launch.mjs --kill
 node bin/search.mjs perplexity --inline --stdin --fast <<'EOF'
 hello world headless smoke test
 EOF

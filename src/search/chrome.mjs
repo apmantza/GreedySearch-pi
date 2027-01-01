@@ -10,7 +10,7 @@
 // (default 60) because restarting it wastes the user's investment in solving captchas.
 // Set either to 0 to disable idle cleanup for that mode.
 
-import { spawn, execFileSync, execSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import {
 	existsSync,
 	readFileSync,
@@ -19,16 +19,14 @@ import {
 	writeFileSync,
 } from "node:fs";
 import http from "node:http";
-import { platform, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	cdp as _cdp,
 	injectHeadlessStealth,
 } from "../../extractors/common.mjs";
-import { resolveSystemCmd } from "../utils/system-cmds.mjs";
 import {
 	ACTIVE_PORT_FILE,
-	CHROME_MODE_FILE,
 	GREEDY_PORT,
 	PAGES_CACHE,
 } from "./constants.mjs";
@@ -37,9 +35,10 @@ import {
 	touchActivity as touchActivityBL,
 	acquireLaunchLock,
 	cleanupStaleSessions,
-	getPortPid,
+	isChromeHeadless,
 	registerClient,
 } from "./browser-lifecycle.mjs";
+import { stopChrome } from "./launcher.mjs";
 
 const __dir =
 	import.meta.dirname ||
@@ -50,7 +49,6 @@ const __dir =
 // Visible: user invested time in captcha/cookies — long grace period.
 
 const _tmp = tmpdir().replaceAll("\\", "/");
-const PID_FILE = `${_tmp}/greedysearch-chrome.pid`;
 const ACTIVITY_FILE = `${_tmp}/greedysearch-chrome-last-activity`;
 
 /** Headless idle timeout (default 5 min). Set to 0 to disable. */
@@ -65,45 +63,6 @@ const VISIBLE_IDLE_TIMEOUT_MINUTES =
 		10,
 	) || 60;
 
-export function detectHeadlessFromChromeCommandLine(
-	cmdLine,
-	debugPort = GREEDY_PORT,
-) {
-	const normalized = String(cmdLine || "").toLowerCase();
-	if (
-		!normalized.includes(`--remote-debugging-port=${debugPort}`) ||
-		normalized.includes("--type=")
-	) {
-		return null;
-	}
-	return normalized.includes("--headless");
-}
-
-/** Check if the running Chrome was launched in headless mode */
-export function isChromeHeadless() {
-	// Prefer the live Chrome command line over the mode marker. The marker can be
-	// stale after cross-process relaunches; using it as authoritative made Gemini
-	// synthesis kill a visible Chrome immediately after opening its tab.
-	try {
-		const portPid = getPortPid();
-		const cmdLine = portPid ? getProcessCommandLine(portPid) : null;
-		const headless = detectHeadlessFromChromeCommandLine(cmdLine);
-		if (headless !== null) {
-			try {
-				writeFileSync(CHROME_MODE_FILE, headless ? "headless" : "visible", "utf8");
-			} catch {}
-			return headless;
-		}
-	} catch {}
-
-	try {
-		if (!existsSync(CHROME_MODE_FILE)) return true; // default: headless
-		return readFileSync(CHROME_MODE_FILE, "utf8").trim() === "headless";
-	} catch {
-		return true;
-	}
-}
-
 /** Record that Chrome was just used / is active right now */
 export function touchActivity() {
 	try {
@@ -116,158 +75,22 @@ export function touchActivity() {
 	} catch {}
 }
 
-function getProcessCommandLine(pid) {
-	try {
-		if (platform() === "win32") {
-			const output = execFileSync(
-				resolveSystemCmd("powershell"),
-				[
-					"-NoProfile",
-					"-NonInteractive",
-					"-Command",
-					`(Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}").CommandLine`,
-				],
-				{ encoding: "utf8", windowsHide: true, timeout: 5000 },
-			);
-			return output.trim() || null;
-		}
-		const output = execFileSync(
-			resolveSystemCmd("ps"),
-			["-p", String(pid), "-o", "command="],
-			{ encoding: "utf8", timeout: 5000 },
-		);
-		return output.trim() || null;
-	} catch {
-		return null;
-	}
-}
-
 /**
- * Send Browser.close via CDP WebSocket so Chrome flushes its cookie DB to disk
- * before we force-kill it. Gives the process up to `graceMs` to exit on its own.
- * Falls back to force-kill if Chrome is still running after the grace period.
- * Returns true if the process is gone after the call.
- */
-async function gracefulCloseChrome(graceMs = 1500) {
-	try {
-		const version = await new Promise((resolve, reject) => {
-			const req = http.get(
-				`http://localhost:${GREEDY_PORT}/json/version`,
-				(res) => {
-					let body = "";
-					res.on("data", (d) => (body += d));
-					res.on("end", () => {
-						try {
-							resolve(JSON.parse(body));
-						} catch {
-							reject(new Error("bad JSON"));
-						}
-					});
-				},
-			);
-			req.on("error", reject);
-			req.setTimeout(1000, () => {
-				req.destroy();
-				reject(new Error("timeout"));
-			});
-		});
-
-		const ws = new globalThis.WebSocket(version.webSocketDebuggerUrl);
-		await new Promise((resolve) => {
-			ws.onopen = () => {
-				ws.send(JSON.stringify({ id: 1, method: "Browser.close" }));
-				// Give Chrome a moment to receive the command before we close the socket
-				setTimeout(() => {
-					ws.close();
-					resolve();
-				}, 200);
-			};
-			ws.onerror = () => resolve();
-			setTimeout(resolve, 1000);
-		});
-	} catch {
-		// Chrome not reachable — skip to force-kill
-	}
-
-	// Wait for Chrome to exit gracefully (flushes SQLite cookie DB)
-	const deadline = Date.now() + graceMs;
-	while (Date.now() < deadline) {
-		const pid = getPortPid();
-		if (!pid) return true; // already gone
-		await new Promise((r) => setTimeout(r, 150));
-	}
-
-	// Still running — force-kill
-	return killProcessOnPort();
-}
-
-/**
- * Force-kill whatever process is listening on GREEDY_PORT.
- * Uses OS tools to find the PID (not the PID file — handles ghost processes).
- * Never touches the user's main Chrome (which runs on different ports).
- */
-function killProcessOnPort() {
-	try {
-		let pid = getPortPid();
-		if (!pid && existsSync(PID_FILE)) {
-			pid = Number.parseInt(readFileSync(PID_FILE, "utf8").trim(), 10) || null;
-		}
-		if (!pid) return false;
-
-		if (platform() === "win32") {
-			execSync(`${resolveSystemCmd("taskkill")} /F /PID ${pid}`, {
-				stdio: "ignore",
-			});
-		} else {
-			process.kill(pid, "SIGKILL");
-		}
-		return true;
-	} catch {
-		return false;
-	}
-}
-
-/**
- * Kill the Chrome on GREEDY_PORT (headless or visible).
- * Uses port-based detection (handles stale PID files / ghost processes).
+ * Stop the Chrome on GREEDY_PORT, with a window or without, so that a search can start another.
+ * @returns {Promise<boolean>} whether there was one and it has stopped
  */
 export async function killChrome() {
-	const ready = await probeGreedyChrome(500);
-	if (!ready) {
-		// Chrome not running — just clean up tracking files
-		try {
-			unlinkSync(PID_FILE);
-		} catch {}
-		try {
-			unlinkSync(ACTIVITY_FILE);
-		} catch {}
-		try {
-			unlinkSync(CHROME_MODE_FILE);
-		} catch {}
+	try {
+		const pid = await stopChrome();
+		if (!pid) return false;
+		process.stderr.write(
+			`[greedysearch] Stopped Chrome on port ${GREEDY_PORT}.\n`,
+		);
+		return true;
+	} catch (error) {
+		process.stderr.write(`[greedysearch] ${error.message}\n`);
 		return false;
 	}
-
-	// Graceful close: sends Browser.close so Chrome flushes its cookie DB,
-	// then force-kills if it doesn't exit within the grace period.
-	const killed = await gracefulCloseChrome(1500);
-
-	// Clean up tracking files regardless of kill success
-	try {
-		unlinkSync(PID_FILE);
-	} catch {}
-	try {
-		unlinkSync(ACTIVITY_FILE);
-	} catch {}
-	try {
-		unlinkSync(CHROME_MODE_FILE);
-	} catch {}
-
-	if (killed) {
-		process.stderr.write(
-			`[greedysearch] Killed Chrome on port ${GREEDY_PORT}.\n`,
-		);
-	}
-	return killed;
 }
 
 // Backward-compat alias
@@ -449,15 +272,6 @@ export function probeGreedyChrome(timeoutMs = 3000) {
 	});
 }
 
-async function waitForPortDown(timeoutMs = 3000, intervalMs = 200) {
-	const deadline = Date.now() + timeoutMs;
-	while (Date.now() < deadline) {
-		if (!(await probeGreedyChrome(300))) return true;
-		await new Promise((r) => setTimeout(r, intervalMs));
-	}
-	return !(await probeGreedyChrome(300));
-}
-
 export async function refreshPortFile() {
 	const LOCK_FILE = `${ACTIVE_PORT_FILE}.lock`;
 	const TEMP_FILE = `${ACTIVE_PORT_FILE}.tmp`;
@@ -584,7 +398,6 @@ export async function ensureChrome() {
 				"[greedysearch] Visible Chrome detected — switching to headless mode...\n",
 			);
 			await killHeadlessChrome();
-			await waitForPortDown();
 			forceRelaunch = true;
 		} else if (wantsVisible && headless) {
 			// Visible requested but headless Chrome is running — switch
@@ -592,7 +405,6 @@ export async function ensureChrome() {
 				"[greedysearch] Headless Chrome detected — switching to visible mode...\n",
 			);
 			await killHeadlessChrome();
-			await waitForPortDown();
 			forceRelaunch = true;
 		}
 	}
