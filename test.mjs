@@ -495,7 +495,8 @@ if (["", "all", "unit", "quick", "smoke", "synth"].includes(mode)) {
 				else failMsg(`turn: a search from ${name} did not wait for the running one`);
 				if (waits) {
 					const [socket] = await connected;
-					const gone = once(socket, "close");
+					// Not once(): a killed process may reset the connection, and once() rejects on that.
+					const gone = new Promise((done) => socket.once("close", done));
 					cancel(proc);
 					if (await within(gone, 3000)) passMsg(`turn: a cancelled search from ${name} stops`);
 					else failMsg(`turn: a cancelled search from ${name} runs on`);
