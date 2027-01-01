@@ -11,7 +11,7 @@ let h: TestHarness;
 
 before(async () => {
 	t = await server();
-	h = await session(t);
+	({ h } = await session(t));
 });
 
 after(async () => {

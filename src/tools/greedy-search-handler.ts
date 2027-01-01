@@ -130,7 +130,6 @@ export function registerGreedySearchTool(pi: ExtensionAPI, baseDir: string) {
 					effectiveEngine,
 					query,
 					flags,
-					`${baseDir}/bin/search.mjs`,
 					signal,
 					onProgress,
 					{ headless },

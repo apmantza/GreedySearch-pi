@@ -7,6 +7,17 @@ to your normal Chrome profile.
 - Port: `9222`
 - Default mode: headless
 
+## One search at a time
+
+All searches on a machine share that one Chrome, so they take turns, whether
+they come from Pi, Pi Roam, the MCP server or the CLI. A running search listens
+on local port `19222`; the others stay connected to it and go on when it ends,
+however it ends. A waiting search prints `PROGRESS:turn:wait` to stderr, and
+each prints `PROGRESS:turn:start` when it begins; its time limit counts from
+there. If another program uses that port, searches say so and run without taking
+turns. The searches inside a research run share its turn. `greedy_fetch` (MCP)
+does not take one.
+
 ## Pi Commands
 
 ```text
@@ -22,6 +33,9 @@ to your normal Chrome profile.
 - `GREEDY_SEARCH_ALWAYS_VISIBLE` — set `1` to force visible mode for all runs.
 - `GREEDY_SEARCH_IDLE_TIMEOUT_MINUTES` — headless idle cleanup timeout;
   default `5`.
+- `GREEDY_SEARCH_TIMEOUT_MS` — how long a search from Pi, Pi Roam or the MCP
+  server may run, in milliseconds and not counting its wait; default 5 minutes.
+  Raise it for `deep` research, which can need longer.
 - `GREEDY_SEARCH_LOCALE` — default result language; default `en`.
 - `CHROME_PATH` — Chrome/Chromium executable path; auto-detected by default.
 

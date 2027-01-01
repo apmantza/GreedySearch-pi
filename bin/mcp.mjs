@@ -11,21 +11,12 @@
 // Register with Claude Code: claude mcp add greedysearch -- node <path>/bin/mcp.mjs
 // or via the project-scope .mcp.json checked into the repo root.
 
-import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
+import { runSearchCli, SEARCH_BIN } from "../src/search-bin.mjs";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const SEARCH_BIN = join(__dirname, "search.mjs");
 
 const PROTOCOL_VERSION = "2025-06-18";
 const SERVER_INFO = { name: "greedysearch", version: "1.0.0" };
-
-// Search runs 1-5 minutes; research mode can run longer. Keep a generous
-// internal watchdog so a hung child process can't wedge the MCP session.
-// Overridable via GREEDY_SEARCH_TIMEOUT_MS (same env var the pi tool honors).
-const DEFAULT_TIMEOUT_MS = 6 * 60 * 1000; // ~6 minutes
 
 function log(...args) {
 	// All diagnostic output MUST go to stderr — stdout is reserved for
@@ -84,9 +75,7 @@ const TOOLS = [
 ];
 
 // ── greedysearch implementation ───────────────────────────────────────
-// Mirrors src/tools/shared.ts runSearch(): spawn bin/search.mjs with the
-// same flags/env contract, feed the query over stdin, parse the JSON
-// result from stdout.
+// Same flags/env contract as src/tools/shared.ts runSearch().
 
 function buildSearchFlags(args) {
 	const engine = String(args.engine ?? "all").trim() || "all";
@@ -116,66 +105,18 @@ function buildSearchFlags(args) {
 	return { engine: effectiveEngine, flags, visible };
 }
 
-function runSearch(query, args) {
-	return new Promise((resolve, reject) => {
-		const { engine, flags, visible } = buildSearchFlags(args);
-		const procEnv = { ...process.env };
-		if (visible) {
-			procEnv.GREEDY_SEARCH_VISIBLE = "1";
-			procEnv.GREEDY_SEARCH_ALWAYS_VISIBLE = "1";
-		}
-
-		const proc = spawn(
-			process.execPath,
-			[SEARCH_BIN, engine, "--inline", "--stdin", ...flags],
-			{ stdio: ["pipe", "pipe", "pipe"], env: procEnv },
-		);
-		proc.stdin.write(query);
-		proc.stdin.end();
-
-		let out = "";
-		let err = "";
-		const MAX_ERR = 50 * 1024;
-		let settled = false;
-
-		const parsedTimeout = parseInt(process.env.GREEDY_SEARCH_TIMEOUT_MS || "", 10);
-		const timeoutMs = Number.isNaN(parsedTimeout) ? DEFAULT_TIMEOUT_MS : parsedTimeout;
-		const timer = setTimeout(() => {
-			if (settled) return;
-			settled = true;
-			if (process.platform === "win32") proc.kill();
-			else proc.kill("SIGTERM");
-			reject(new Error(`greedysearch timed out after ${timeoutMs}ms`));
-		}, timeoutMs);
-		timer.unref();
-
-		proc.stderr.on("data", (d) => {
-			err += d;
-			if (err.length > MAX_ERR) err = err.slice(-MAX_ERR);
-			// Forward progress lines to our own stderr for visibility, never stdout.
-			log(d.toString().trimEnd());
-		});
-		proc.stdout.on("data", (d) => (out += d));
-		proc.on("error", (e) => {
-			if (settled) return;
-			settled = true;
-			clearTimeout(timer);
-			reject(e);
-		});
-		proc.on("close", (code) => {
-			if (settled) return;
-			settled = true;
-			clearTimeout(timer);
-			if (code !== 0) {
-				reject(new Error(err.trim() || `search.mjs exited with code ${code}`));
-				return;
-			}
-			try {
-				resolve(JSON.parse(out.trim()));
-			} catch {
-				reject(new Error(`Invalid JSON from search.mjs: ${out.slice(0, 200)}`));
-			}
-		});
+function runSearch(query, args, signal) {
+	const { engine, flags, visible } = buildSearchFlags(args);
+	const env = { ...process.env };
+	if (visible) {
+		env.GREEDY_SEARCH_VISIBLE = "1";
+		env.GREEDY_SEARCH_ALWAYS_VISIBLE = "1";
+	}
+	// Progress lines go to our own stderr for visibility, never stdout.
+	return runSearchCli([engine, "--inline", "--stdin", ...flags], query, {
+		env,
+		signal,
+		onLine: log,
 	});
 }
 
@@ -247,11 +188,11 @@ function formatSummary(engine, data) {
 	return lines.join("\n").trim() || "No results returned.";
 }
 
-async function callGreedySearch(args) {
+async function callGreedySearch(args, signal) {
 	if (!args || typeof args.query !== "string" || !args.query.trim()) {
 		throw new Error("query is required");
 	}
-	const data = await runSearch(args.query, args);
+	const data = await runSearch(args.query, args, signal);
 	const summary = formatSummary(args.engine ?? "all", data);
 	return {
 		content: [
@@ -306,6 +247,9 @@ async function callGreedyFetch(args) {
 
 // ── JSON-RPC dispatch ───────────────────────────────────────────────────
 
+/** Running tool calls by request id, for notifications/cancelled. */
+const running = new Map();
+
 async function handleRequest(msg) {
 	const { id, method, params } = msg;
 
@@ -324,6 +268,9 @@ async function handleRequest(msg) {
 		case "initialized":
 			// No response required for notifications.
 			return;
+		case "notifications/cancelled":
+			running.get(params?.requestId)?.abort();
+			return;
 		case "ping":
 			sendResult(id, {});
 			return;
@@ -333,16 +280,19 @@ async function handleRequest(msg) {
 		case "tools/call": {
 			const name = params?.name;
 			const toolArgs = params?.arguments ?? {};
+			const cancel = new AbortController();
+			running.set(id, cancel);
 			try {
 				let result;
-				if (name === "greedysearch") result = await callGreedySearch(toolArgs);
+				if (name === "greedysearch") result = await callGreedySearch(toolArgs, cancel.signal);
 				else if (name === "greedy_fetch") result = await callGreedyFetch(toolArgs);
 				else {
 					sendError(id, -32602, `Unknown tool: ${name}`);
 					return;
 				}
-				sendResult(id, result);
+				if (!cancel.signal.aborted) sendResult(id, result);
 			} catch (e) {
+				if (cancel.signal.aborted) return; // a cancelled request gets no response
 				// Tool-level failures are reported as a successful JSON-RPC
 				// response with isError:true per MCP convention, not a
 				// JSON-RPC protocol error.
@@ -350,6 +300,8 @@ async function handleRequest(msg) {
 					content: [{ type: "text", text: `Error: ${e.message || String(e)}` }],
 					isError: true,
 				});
+			} finally {
+				running.delete(id);
 			}
 			return;
 		}

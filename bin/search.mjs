@@ -70,6 +70,7 @@ import {
 import { normalizeQuery } from "../src/search/query.mjs";
 import { runResearchMode } from "../src/search/research.mjs";
 import { minimizeViaCDP } from "../src/search/minimize.mjs";
+import { takeTurn } from "../src/search/turn.mjs";
 import {
 	cdpIsAvailable as brokerCdpIsAvailable,
 	ensureWarmPool,
@@ -152,6 +153,11 @@ async function main() {
 		process.env.GREEDY_SEARCH_HEADLESS = "1";
 	}
 
+	// A research child searches within its parent's turn.
+	if (!process.env.GREEDY_SEARCH_RESEARCH_CHILD) {
+		await takeTurn();
+		process.stderr.write("PROGRESS:turn:start\n");
+	}
 	await ensureChrome();
 
 	// Track activity for headless idle timeout

@@ -2,9 +2,9 @@
  * Shared types, utilities, and runSearch for Pi tool handlers
  */
 
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { runSearchCli } from "../search-bin.mjs";
 import type { ProgressUpdate, ToolResult } from "../types.js";
 
 export type { ProgressUpdate, ToolResult } from "../types.js";
@@ -66,154 +66,102 @@ type TextProgress = {
 	text: string;
 };
 
+/** Another search has the Chrome (waiting), or this one got its turn */
+type TurnProgress = {
+	type: "turn";
+	waiting: boolean;
+};
+
 /**
  * Spawn search.mjs and collect JSON results, with progress streaming via stderr.
  * Shared by GreedySearch tool handlers.
  */
-export function runSearch(
+export async function runSearch(
 	engine: string,
 	query: string,
 	flags: string[],
-	searchBin: string,
 	signal?: AbortSignal,
-	onProgress?: (update: EngineProgress | TextProgress) => void,
+	onProgress?: (update: EngineProgress | TextProgress | TurnProgress) => void,
 	options: { headless?: boolean } = {},
 ): Promise<Record<string, unknown>> {
-	return new Promise((resolve, reject) => {
-		const { headless = true } = options;
-		const allFlags = [...flags];
-		// Headless is default — only skip if explicitly false or GREEDY_SEARCH_VISIBLE=1
-		if (headless !== false && process.env.GREEDY_SEARCH_VISIBLE !== "1")
-			allFlags.push("--headless");
-		if (headless === false) allFlags.push("--always-visible");
-		// Propagate visibility preference via env (--headless flag is informational;
-		// the actual headless control in search.mjs / launch.mjs reads the env var).
-		const procEnv = { ...process.env };
-		if (headless === false) {
-			procEnv.GREEDY_SEARCH_VISIBLE = "1";
-			procEnv.GREEDY_SEARCH_ALWAYS_VISIBLE = "1";
+	const { headless = true } = options;
+	const allFlags = [...flags];
+	// Headless is default — only skip if explicitly false or GREEDY_SEARCH_VISIBLE=1
+	if (headless !== false && process.env.GREEDY_SEARCH_VISIBLE !== "1")
+		allFlags.push("--headless");
+	if (headless === false) allFlags.push("--always-visible");
+	// Propagate visibility preference via env (--headless flag is informational;
+	// the actual headless control in search.mjs / launch.mjs reads the env var).
+	const env = { ...process.env };
+	if (headless === false) {
+		env.GREEDY_SEARCH_VISIBLE = "1";
+		env.GREEDY_SEARCH_ALWAYS_VISIBLE = "1";
+	}
+	// Match PROGRESS lines for any known engine.
+	const ENGINE_PROGRESS_RE =
+		/^PROGRESS:(perplexity|google|chatgpt|gemini|semantic-scholar|semanticscholar|s2):(done|error|needs-human)$/;
+	const onLine = (line: string) => {
+		const turnMatch = line.match(/^PROGRESS:turn:(wait|start)$/);
+		if (turnMatch && onProgress) {
+			onProgress({ type: "turn", waiting: turnMatch[1] === "wait" });
 		}
-		const proc = spawn(
-			process.execPath,
-			[searchBin, engine, "--inline", "--stdin", ...allFlags],
-			{ stdio: ["pipe", "pipe", "pipe"], env: procEnv },
+		// Engine progress: any known engine
+		const engineMatch = line.match(ENGINE_PROGRESS_RE);
+		if (engineMatch && onProgress) {
+			onProgress({
+				type: "engine",
+				engine: engineMatch[1],
+				status: engineMatch[2] as "done" | "error" | "needs-human",
+			});
+		}
+		// Synthesis progress: skipped (manual verification) or done/error
+		const synthMatch = line.match(/^PROGRESS:synthesis:(done|error|skipped)$/);
+		if (synthMatch && onProgress) {
+			onProgress({
+				type: "engine",
+				engine: "synthesis",
+				status: synthMatch[1] as "done" | "error" | "needs-human",
+			});
+		}
+		// Research progress markers (planning/fetching/synthesizing)
+		const researchMatch = line.match(/^PROGRESS:research:(.+)$/);
+		if (researchMatch && onProgress) {
+			onProgress({
+				type: "text",
+				text: researchMatch[1],
+			});
+		}
+		// Progress bar + ETA lines from createProgressTracker
+		const barMatch = line.match(/^\[greedysearch\] (\[.+?\] .+)$/);
+		if (barMatch && onProgress) {
+			onProgress({
+				type: "text",
+				text: barMatch[1],
+			});
+		}
+		// Single-engine stage lines: "[perplexity] stage: nav (+563ms)"
+		const stageMatch = line.match(
+			/^\[(perplexity|google|chatgpt|gemini|semantic-scholar)\] stage: (.+) \(\+\d+ms\)$/,
 		);
-		// Pipe query via stdin to avoid leaking it in process table command-line
-		proc.stdin.write(query);
-		proc.stdin.end();
-		let out = "";
-		let err = "";
-		const MAX_ERR = 50 * 1024;
-		let finished = false;
-		const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
-		const parsedTimeout = parseInt(
-			process.env.GREEDY_SEARCH_TIMEOUT_MS || "",
-			10,
-		);
-		const timeoutMs = Number.isNaN(parsedTimeout)
-			? DEFAULT_TIMEOUT_MS
-			: parsedTimeout;
-		const timer = setTimeout(() => {
-			if (finished) return;
-			finished = true;
-			signal?.removeEventListener("abort", onAbort);
-			if (process.platform === "win32") proc.kill();
-			else proc.kill("SIGTERM");
-			reject(
-				new Error(`greedy-search child timed out after ${timeoutMs}ms (watchdog)`),
-			);
-		}, timeoutMs);
-		timer.unref();
+		if (stageMatch && onProgress) {
+			onProgress({
+				type: "text",
+				text: `${stageMatch[1]}: ${stageMatch[2]}`,
+			});
+		}
+	};
 
-		const onAbort = () => {
-			if (finished) return;
-			finished = true;
-			clearTimeout(timer);
-			proc.kill("SIGTERM");
-			reject(new Error("Aborted"));
-		};
-		signal?.addEventListener("abort", onAbort, { once: true });
-
-		proc.stderr.on("data", (d: Buffer) => {
-			err += d;
-			if (err.length > MAX_ERR) err = err.slice(-MAX_ERR);
-			// Match PROGRESS lines for any known engine.
-			const ENGINE_PROGRESS_RE =
-				/^PROGRESS:(perplexity|google|chatgpt|gemini|semantic-scholar|semanticscholar|s2):(done|error|needs-human)$/;
-			for (const line of d.toString().split("\n")) {
-				// Engine progress: any known engine
-				const engineMatch = line.match(ENGINE_PROGRESS_RE);
-				if (engineMatch && onProgress) {
-					onProgress({
-						type: "engine",
-						engine: engineMatch[1],
-						status: engineMatch[2] as "done" | "error" | "needs-human",
-					});
-				}
-				// Synthesis progress: skipped (manual verification) or done/error
-				const synthMatch = line.match(/^PROGRESS:synthesis:(done|error|skipped)$/);
-				if (synthMatch && onProgress) {
-					onProgress({
-						type: "engine",
-						engine: "synthesis",
-						status: synthMatch[1] as "done" | "error" | "needs-human",
-					});
-				}
-				// Research progress markers (planning/fetching/synthesizing)
-				const researchMatch = line.match(/^PROGRESS:research:(.+)$/);
-				if (researchMatch && onProgress) {
-					onProgress({
-						type: "text",
-						text: researchMatch[1],
-					});
-				}
-				// Progress bar + ETA lines from createProgressTracker
-				const barMatch = line.match(/^\[greedysearch\] (\[.+?\] .+)$/);
-				if (barMatch && onProgress) {
-					onProgress({
-						type: "text",
-						text: barMatch[1],
-					});
-				}
-				// Single-engine stage lines: "[perplexity] stage: nav (+563ms)"
-				const stageMatch = line.match(
-					/^\[(perplexity|google|chatgpt|gemini|semantic-scholar)\] stage: (.+) \(\+\d+ms\)$/,
-				);
-				if (stageMatch && onProgress) {
-					onProgress({
-						type: "text",
-						text: `${stageMatch[1]}: ${stageMatch[2]}`,
-					});
-				}
-			}
-		});
-
-		proc.stdout.on("data", (d: Buffer) => (out += d));
-		proc.on("close", (code: number) => {
-			if (finished) return;
-			finished = true;
-			clearTimeout(timer);
-			signal?.removeEventListener("abort", onAbort);
-			if (code !== 0) {
-				reject(new Error(err.trim() || `search.mjs exited with code ${code}`));
-			} else {
-				// For single-engine calls, signal completion so the progress
-				// tracker can mark the engine as done.
-				if (onProgress && engine !== "all") {
-					onProgress({
-						type: "engine",
-						engine,
-						status: "done" as const,
-					});
-				}
-				try {
-					resolve(JSON.parse(out.trim()));
-				} catch {
-					reject(new Error(`Invalid JSON from search.mjs: ${out.slice(0, 200)}`));
-				}
-			}
-		});
-	});
+	const result = await runSearchCli(
+		[engine, "--inline", "--stdin", ...allFlags],
+		query,
+		{ env, signal, onLine },
+	);
+	// For single-engine calls, signal completion so the progress
+	// tracker can mark the engine as done.
+	if (onProgress && engine !== "all") {
+		onProgress({ type: "engine", engine, status: "done" as const });
+	}
+	return result;
 }
 
 /**
@@ -259,13 +207,16 @@ export function makeProgressTracker(
 	showSynthesis: boolean,
 	query?: string,
 ) {
-	const startedAt = Date.now();
+	let startedAt = Date.now();
+	let waiting = false;
 	const completed = new Map<string, "done" | "error" | "needs-human">();
 	let latestBarText = "";
 
 	function render() {
 		const lines: string[] = [];
 		lines.push(`**${suffix}...** ${query || ""}`.trim());
+
+		if (waiting) lines.push("Waiting for another search to finish");
 
 		const done = completed.size;
 
@@ -319,7 +270,13 @@ export function makeProgressTracker(
 		} satisfies ProgressUpdate);
 	}
 
-	return (update: EngineProgress | TextProgress) => {
+	return (update: EngineProgress | TextProgress | TurnProgress) => {
+		if (update.type === "turn") {
+			waiting = update.waiting;
+			if (!waiting) startedAt = Date.now();
+			render();
+			return;
+		}
 		if (update.type === "text") {
 			if (update.text.startsWith("[")) {
 				latestBarText = update.text;

@@ -428,6 +428,85 @@ if (["", "all", "unit", "quick", "smoke", "synth"].includes(mode)) {
 		}
 	}
 
+	// Recurrence: searches from Pi, the CLI and MCP ran beside Pi Roam's in the one Chrome, and a search that an MCP
+	// client cancelled ran on. Each waiting search is connected to the turn's port, so its connection shows both.
+	{
+		const { takeTurn, TURN_PORT } = await import("./src/search/turn.mjs");
+		const { createServer } = await import("node:net");
+		const { spawn } = await import("node:child_process");
+		const { once } = await import("node:events");
+		const within = (promise, ms = 10_000) =>
+			Promise.race([
+				promise.then(() => true),
+				new Promise((done) => setTimeout(done, ms, false).unref()),
+			]);
+
+		const stranger = createServer((socket) => socket.end("HTTP/1.1 400"));
+		await once(stranger.listen(0, "127.0.0.1"), "listening");
+		const said = [];
+		const none = await takeTurn({
+			port: stranger.address().port,
+			log: (line) => said.push(line),
+		});
+		stranger.close();
+		if (none === null && said.at(-1)?.includes("used by another program")) {
+			passMsg("turn: another program on the port does not block searches");
+		} else {
+			failMsg(`turn: another program on the port: ${said.join(" | ")}`);
+		}
+
+		const turn = createServer((socket) => {
+			socket.on("error", () => {});
+			socket.write("greedysearch-turn");
+		});
+		turn.listen({ port: TURN_PORT, host: "127.0.0.1", exclusive: true });
+		const held = await once(turn, "listening").then(
+			() => true,
+			() => false,
+		);
+		if (!held) {
+			console.log("  (skipped: turn across CLI and MCP, a search is running on this machine)");
+		} else {
+			const call = { name: "greedysearch", arguments: { query: "x", engine: "google" } };
+			const surfaces = {
+				CLI: {
+					args: ["bin/search.mjs", "google", "--inline", "--stdin"],
+					input: "x",
+					cancel: (proc) => proc.kill(),
+				},
+				MCP: {
+					args: ["bin/mcp.mjs"],
+					input: `${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: call })}\n`,
+					cancel: (proc) =>
+						proc.stdin.write(
+							`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 7 } })}\n`,
+						),
+				},
+			};
+			for (const [name, { args, input, cancel }] of Object.entries(surfaces)) {
+				const connected = once(turn, "connection");
+				const proc = spawn(process.execPath, args, {
+					cwd: __dir,
+					stdio: ["pipe", "ignore", "ignore"],
+				});
+				proc.stdin.write(input);
+				const waits = await within(connected);
+				if (waits) passMsg(`turn: a search from ${name} waits for the running one`);
+				else failMsg(`turn: a search from ${name} did not wait for the running one`);
+				if (waits) {
+					const [socket] = await connected;
+					const gone = once(socket, "close");
+					cancel(proc);
+					if (await within(gone, 3000)) passMsg(`turn: a cancelled search from ${name} stops`);
+					else failMsg(`turn: a cancelled search from ${name} runs on`);
+				}
+				proc.stdin.end();
+				proc.kill();
+			}
+			turn.close();
+		}
+	}
+
 	const visibleCmd =
 		'"C:/Program Files/Google/Chrome/Application/chrome.exe" --remote-debugging-port=9222 --user-data-dir=C:\\Users\\me\\AppData\\Local\\Temp\\greedysearch-chrome-profile about:blank';
 	const headlessCmd = `${visibleCmd} --headless=new`;

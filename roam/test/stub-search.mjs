@@ -3,12 +3,15 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { takeTurn } from "../src/search/turn.mjs";
 
 let query = "";
 for await (const chunk of process.stdin) query += chunk;
 const log = (event) =>
 	appendFileSync(process.env.STUB_LOG, `${JSON.stringify({ event, query, args: process.argv.slice(2), cwd: process.cwd() })}\n`);
 
+await takeTurn({ port: Number(process.env.STUB_TURN_PORT) });
+console.error("PROGRESS:turn:start");
 log("start");
 process.on("SIGTERM", () => {
 	log("killed");
@@ -19,9 +22,19 @@ if (query === "fails") {
 	process.exit(1);
 }
 // Like the CLI's extractors: a process of its own, which a signal to this one alone does not reach.
-if (query === "slow with extractor") {
+if (query.startsWith("slow with extractor")) {
 	const late = `setTimeout(() => require("fs").appendFileSync(process.env.STUB_LOG, '{"event":"end","query":"extractor"}\\n'), 700)`;
 	spawn(process.execPath, ["-e", late], { stdio: "pipe" });
+}
+// What the real CLI prints, with exit code 0, when it got no answer.
+const unanswered = {
+	"all fail": { google: { error: "timed out" }, gemini: { error: "no input" }, _sources: [] },
+	"one fails": { google: { error: "timed out" }, gemini: { answer: "yes" }, _sources: [] },
+	"needs a person": { query, error: "blocked", _needsHumanVerification: { engines: ["chatgpt"], message: "Solve it." } },
+}[query];
+if (unanswered) {
+	console.log(JSON.stringify(unanswered));
+	process.exit(0);
 }
 const dir = join(process.cwd(), ".pi", "greedysearch-sources");
 mkdirSync(dir, { recursive: true });

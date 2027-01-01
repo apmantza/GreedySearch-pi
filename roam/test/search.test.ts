@@ -8,10 +8,12 @@ import { join } from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import type { TestHarness, TestServer } from "@earendil-works/pi-roam/v1/testing";
-import { ask, lastResult, root, server, session, value } from "./session.ts";
+import { ask, giveSettings, lastResult, root, server, session, value } from "./session.ts";
 
 const LOG = join(mkdtempSync(join(tmpdir(), "stub-")), "log");
 process.env.STUB_LOG = LOG;
+// Not the port of this machine's real searches.
+process.env.STUB_TURN_PORT = "19322";
 
 type Logged = { event: "start" | "end" | "killed"; query: string; args: string[]; cwd: string };
 
@@ -22,8 +24,8 @@ let two: TestHarness;
 before(async () => {
 	assert.match(readFileSync(join(root, "bin/search.mjs"), "utf8"), /STUB_LOG/, "bin/search.mjs is not the stand-in");
 	t = await server();
-	one = await session(t);
-	two = await session(t);
+	one = (await session(t)).h;
+	two = (await session(t)).h;
 });
 
 after(async () => {
@@ -74,13 +76,16 @@ describe("a search in a session", () => {
 	// Recurrence: a cancelled run killed the running search, and its queued one still started and finished. The running
 	// one's extractors also lived on, driving Chrome for seconds under whatever search came next.
 	it("stops all of a cancelled run's searches: the running one with its extractors, and the waiting one", async () => {
-		const asked = ask(one, `return await Promise.all([${search("slow with extractor")}, ${search("slow b")}]);`).catch(() => undefined);
-		await logHas("start slow with extractor");
+		// Whichever of the two gets the turn first.
+		const asked = ask(one, `return await Promise.all([${search("slow with extractor a")}, ${search("slow with extractor b")}]);`).catch(
+			() => undefined,
+		);
+		for (let i = 0; i < 200 && events().length === 0; i++) await pause(50);
+		const [running] = events();
 		await (await (await one.harness(context)).durable.root(context)).abort(context);
 		await asked;
-		await logHas("killed slow with extractor");
 		await pause(1000);
-		assert.deepEqual(events(), ["start slow with extractor", "killed slow with extractor"]);
+		assert.deepEqual(events(), [running, running?.replace("start", "killed")]);
 		// And the cancelled ones hold nothing up.
 		assert.equal((await value(one, `return await ${search("next")};`)).answer, "about next");
 	});
@@ -93,13 +98,47 @@ describe("a search in a session", () => {
 		for (const i of [0, 2]) assert.equal(order[i + 1], order[i]!.replace("start", "end"), order.join(", "));
 	});
 
-	// Recurrence: a fixed 6 minutes cut long research that the Pi tool lets run for 15.
+	// Recurrence: the plugin had a fixed limit of its own and ignored the variable, which long research needs.
 	it("stops a search at GREEDY_SEARCH_TIMEOUT_MS", async () => {
 		process.env.GREEDY_SEARCH_TIMEOUT_MS = "400";
 		const got = await ask(one, `return await ${search("slow a")};`);
 		assert.equal(got.status, "done");
 		assert.match(lastResult(one).text, /timed out after 400ms/);
 		await logHas("killed slow a");
+	});
+
+	// Recurrence: agents are told to check `ok`, and a search that worked did not have it.
+	it("says in `ok` whether a search got an answer", async () => {
+		const oks = await value(
+			one,
+			`const r = {}; for (const query of ["cats", "one fails", "all fail", "needs a person", "fails"]) {
+				const { ok, error, _needsHumanVerification: human } = await tools.greedysearch__tools__search({ query });
+				r[query] = [ok, error?.message, human?.message];
+			} return r;`,
+		);
+		assert.deepEqual(oks, {
+			cats: [true, null, null],
+			"one fails": [true, null, null],
+			"all fail": [false, "no engine answered: google: timed out; gemini: no input", null],
+			"needs a person": [false, "blocked", "Solve it."],
+			fails: [false, "no engine answered", null],
+		});
+	});
+
+	// Pi Roam looks the tool up at each call, so a running script gets the new settings. If that ever changes, the tool
+	// needs a check of its own that its settings are still the ones in effect.
+	it("follows settings that are replaced while the script runs", async () => {
+		const { h, settings } = await session(t);
+		try {
+			const asked = ask(h, `await ${search("slow a")}; return await ${search("late")};`);
+			await logHas("start slow a");
+			await giveSettings(t, h, "de", settings);
+			await asked;
+			const locales = logged().filter(({ event }) => event === "start").map(({ args }) => args[args.indexOf("--locale") + 1]);
+			assert.deepEqual(locales, ["en", "de"]);
+		} finally {
+			await h.close(context);
+		}
 	});
 
 	it("reports a failed CLI as an error and lets the next search run", async () => {
