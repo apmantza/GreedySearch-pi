@@ -18,8 +18,8 @@ export const ANONYMOUS_ANSWER = `(() => {
 	return legacy.length ? legacy[legacy.length - 1] : null;
 })()`;
 
-// Takes the answer's place when ChatGPT does not answer signed-out questions
-// (seen 2027-01-01, under a second after sending).
+// Takes the answer's place when ChatGPT wants a sign-in first, probably after
+// too many free answers (seen 2027-01-01, under a second after sending).
 const SIGN_IN_GATE = '[data-gate-kind="force_login"]';
 
 /**

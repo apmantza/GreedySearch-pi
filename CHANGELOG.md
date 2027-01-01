@@ -38,7 +38,7 @@
 
 ### Fixed
 
-- **ChatGPT says at once when it wants a sign-in** (`extractors/chatgpt.mjs`, `extractors/chatgpt-page.mjs`) — from some networks it no longer answers signed-out questions. That took 50 seconds, ended in "anonymous response did not render" and started a visible retry that could not help. Now it is a "requires sign-in" error right away, as for Perplexity. A page without an input box crashed the extractor and now gets its visible retry.
+- **ChatGPT says at once when it wants a sign-in** (`extractors/chatgpt.mjs`, `extractors/chatgpt-page.mjs`) — at times it refuses signed-out questions, probably after too many free answers. That took 50 seconds, ended in "anonymous response did not render" and started a visible retry that could not help. Now it is a "requires sign-in" error right away, as for Perplexity. A page without an input box crashed the extractor and now gets its visible retry.
 
 - **A Chrome that does not start is stopped** (`bin/launch.mjs`, `bin/launch-visible.mjs`, `bin/gschrome.mjs`) — it stayed behind on the shared profile, and the next search could not start one. On Linux with Wayland this happened whenever a visible retry met a locked screen.
 

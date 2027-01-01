@@ -26,8 +26,8 @@ greedysearch({ query: "What is Redis?", depth: "research", researchScale: "quick
 - `engine` — `all` by default. Supported individual engines:
   `perplexity`, `google`, `chatgpt`, `gemini`, and `semantic-scholar`.
   `semantic-scholar` is an academic-paper search (use research queries,
-  not trivia). On networks where Perplexity or ChatGPT does not answer
-  signed-out questions, that engine returns a clear
+  not trivia). When Perplexity or ChatGPT refuses signed-out questions
+  (by network, or after too many free answers), that engine returns a clear
   "requires sign-in" error: sign in once via `/greedy-visible` (or
   `node bin/visible.mjs`) — the shared Chrome profile keeps the session
   for later headless runs. `engine: "all"` treats the wall as a

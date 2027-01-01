@@ -45,7 +45,7 @@ const LANDING_TEXTAREA_SELECTOR = 'textarea[name="prompt"]';
 const SEND_SELECTOR = 'button[data-testid="send-button"]';
 const LANDING_SEND_SELECTOR = 'button[aria-label="Send message"]';
 const SIGN_IN_ERROR =
-	"ChatGPT requires sign-in — it does not answer signed-out questions from this network. Sign in once via /greedy-visible (or `node bin/visible.mjs`), then retry; the shared Chrome profile keeps the session for headless runs.";
+	"ChatGPT requires sign-in — it is not answering signed-out questions right now, possibly because of a limit on free answers. Sign in once via /greedy-visible (or `node bin/visible.mjs`), which the shared Chrome profile remembers, or try again later.";
 const COPY_SELECTOR = 'button[data-testid="copy-turn-action-button"]';
 
 const CHATGPT_RESPONSE_SELECTOR = String.raw`(() => {
