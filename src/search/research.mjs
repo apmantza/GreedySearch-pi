@@ -5,10 +5,8 @@
 // directions, then produce a final report. It deliberately reuses GreedySearch's
 // no-API browser engines and source fetchers instead of Firecrawl/OpenAI.
 
-import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import {
 	buildSourceRegistry,
 	classifySourceType,
@@ -18,17 +16,13 @@ import {
 	trimText,
 } from "./sources.mjs";
 import { parseStructuredJson, reportFields } from "./synthesis.mjs";
-import { ALL_ENGINES, RESEARCH_ENGINES } from "./constants.mjs";
+import { RESEARCH_ENGINES } from "./constants.mjs";
 import { runGeminiPrompt } from "./synthesis-runner.mjs";
 import { classifyResearchComplexity } from "./scale-aware.mjs";
 import { runSimpleResearchMode } from "./simple-research.mjs";
+import { runChildSearch } from "./child-search.mjs";
 import { createProgressTracker } from "./progress.mjs";
 
-const __dir = fileURLToPath(new URL(".", import.meta.url)).replace(
-	/^\/([A-Z]:)/,
-	"$1",
-);
-const SEARCH_BIN = join(__dir, "..", "..", "bin", "search.mjs");
 const DEFAULT_RESEARCH_BUNDLE_ROOT = join(
 	process.cwd(),
 	".pi",
@@ -46,7 +40,7 @@ function slugifyResearchName(value) {
 	return slug || "research";
 }
 
-function uniqueStrings(items, limit = Infinity) {
+export function uniqueStrings(items, limit = Infinity) {
 	const seen = new Set();
 	const out = [];
 	for (const item of items || []) {
@@ -586,7 +580,7 @@ async function executeResearchAction(
 		usedQueries.add(normalizedQuery);
 
 		try {
-			const result = await runChildSearchSerialized(action.query, {
+			const result = await runChildSearch(action.query, {
 				locale,
 				short,
 			});
@@ -1312,71 +1306,6 @@ export function buildSynthesisFromEvidencePrompt(
 	].join("\n");
 }
 
-async function runFastAllSearch(query, { locale = null, short = true } = {}) {
-	const args = [SEARCH_BIN, "all", "--inline", "--stdin", "--fast"];
-	if (!short) args.push("--full");
-	if (locale) args.push("--locale", locale);
-
-	return new Promise((resolve, reject) => {
-		const proc = spawn(process.execPath, args, {
-			stdio: ["pipe", "pipe", "pipe"],
-			env: { ...process.env, GREEDY_SEARCH_RESEARCH_CHILD: "1" },
-		});
-		proc.stdin.write(query);
-		proc.stdin.end();
-
-		let out = "";
-		let err = "";
-		let stderrBuffer = "";
-		proc.stdout.on("data", (d) => (out += d));
-		proc.stderr.on("data", (d) => {
-			err += d;
-			stderrBuffer += d.toString();
-			const lines = stderrBuffer.split("\n");
-			stderrBuffer = lines.pop() || "";
-			for (const line of lines) {
-				if (shouldForwardChildStderr(line)) {
-					process.stderr.write(`${line}\n`);
-				}
-			}
-		});
-		const t = setTimeout(() => {
-			proc.kill();
-			reject(new Error(`research child search timed out for: ${query}`));
-		}, 140000);
-		proc.on("close", (code) => {
-			clearTimeout(t);
-			if (code !== 0) {
-				reject(new Error(err.trim() || `search child exited with code ${code}`));
-				return;
-			}
-			try {
-				resolve(JSON.parse(out.trim()));
-			} catch {
-				reject(new Error(`Invalid JSON from research child: ${out.slice(0, 200)}`));
-			}
-		});
-	});
-}
-
-// Research rounds run up to 3 actions in parallel, but every child search is
-// an `all` fan-out sharing the SAME Chrome on port 9222. Parallel fan-outs
-// break each other: ChatGPT's anonymous tab loses foreground / its stream wait
-// times out, which triggers visible recovery — killing the Chrome the sibling
-// child is using (repro'd 2027-01: two concurrent research children -> child 1
-// ChatGPT failed and went visible, both took 97s). Fetch actions stay
-// concurrent; searches run one at a time through this queue.
-let _childSearchQueue = Promise.resolve();
-
-function runChildSearchSerialized(query, options) {
-	const run = _childSearchQueue.then(
-		() => runFastAllSearch(query, options),
-		() => runFastAllSearch(query, options),
-	);
-	_childSearchQueue = run.catch(() => {});
-	return run;
-}
-
 export function dedupeSources(sourceLists) {
 	const seen = new Map();
 	const usedIds = new Set();
@@ -1425,21 +1354,6 @@ export function dedupeSources(sourceLists) {
 			nextId += 1;
 			return { ...source, id };
 		});
-}
-
-const _enginePattern = ALL_ENGINES.join("|");
-const _engineRegex = new RegExp(`^\\[(${_enginePattern})\\]`);
-
-function shouldForwardChildStderr(line) {
-	return (
-		/^PROGRESS:/.test(line) ||
-		/^\[greedysearch\]/.test(line) ||
-		_engineRegex.test(line) ||
-		/^GreedySearch Chrome/.test(line) ||
-		/^Launching GreedySearch Chrome/.test(line) ||
-		/^Headless mode/.test(line) ||
-		/^Ready\.?$/.test(line)
-	);
 }
 
 export function parseGeminiJson(raw, fallback = {}) {
@@ -1772,7 +1686,7 @@ export function computeResearchFloor({
 	};
 }
 
-function annotateFetchedSourcesWithIds(fetchedSources, sources) {
+export function annotateFetchedSourcesWithIds(fetchedSources, sources) {
 	const byUrl = new Map();
 	for (const source of sources || []) {
 		const key = normalizeUrl(
@@ -1862,7 +1776,7 @@ function closeQuestion(
 	return target;
 }
 
-function questionProgress(questions) {
+export function questionProgress(questions) {
 	const total = questions.length;
 	const closed = questions.filter((q) => q.status === "closed").length;
 	return { total, closed, open: Math.max(0, total - closed) };

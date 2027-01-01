@@ -34,6 +34,8 @@
 
 ### Fixed
 
+- **A research search that takes too long stops its engines** (`src/utils/child.mjs`, `src/search/child-search.mjs`) — on Linux and macOS its extractors outlived it and kept driving Chrome into the next round. Both research modes now run their searches through one module; each had its own copy.
+
 - **Failures say why, and other result bugs** — when no engine answered, MCP and the Pi Roam card gave "No results returned." instead of the reason, and Pi marked a failed engine as done. MCP linked every merged source to `undefined` (`bin/mcp.mjs`). Simple research produced blank key claims, and a research report with one oddly typed field from the model is now put right (`src/search/simple-research.mjs`, `src/search/synthesis.mjs` `reportFields()`). Pi Roam uses the machine's default language unless a workspace sets one, where it always asked for `en`.
 
 - **An `all` search that launched Chrome itself no longer kills itself** (`src/search/browser-lifecycle.mjs`) — on Linux and macOS the lookup of the process on port 9222 also returned the port's clients, so stale-Chrome cleanup could take the running search, or any other program connected to the port, for a ghost Chrome and send it SIGKILL. It now returns only the listener, and its four copies are one.

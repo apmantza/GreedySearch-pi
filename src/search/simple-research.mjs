@@ -4,21 +4,24 @@
 // synthesis in one pass. Returns the same shape as runResearchMode() for
 // compatibility with the rest of the pipeline.
 
-import { ALL_ENGINES, RESEARCH_ENGINES } from "./constants.mjs";
+import { RESEARCH_ENGINES } from "./constants.mjs";
 import {
 	buildSourceRegistry,
 	mergeFetchDataIntoSources,
-	normalizeUrl,
 	trimText,
 } from "./sources.mjs";
+import { runChildSearch } from "./child-search.mjs";
 import {
+	annotateFetchedSourcesWithIds,
 	auditCitations,
 	buildFinalReportPrompt,
 	computeResearchFloor,
 	createQuestionLedger,
 	extractEvidenceFromSources,
+	questionProgress,
 	reconcileQuestionsFromSynthesis,
 	runCitationUrlCheck,
+	uniqueStrings,
 	writeResearchBundle,
 } from "./research.mjs";
 import { parseStructuredJson, reportFields } from "./synthesis.mjs";
@@ -26,28 +29,6 @@ import { writeSourcesToFiles } from "./file-sources.mjs";
 import { fetchMultipleSources } from "./fetch-source.mjs";
 import { runGeminiPrompt } from "./synthesis-runner.mjs";
 import { createProgressTracker } from "./progress.mjs";
-import { spawn } from "node:child_process";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-const __dir = fileURLToPath(new URL(".", import.meta.url)).replace(
-	/^\/([A-Z]:)/,
-	"$1",
-);
-const SEARCH_BIN = join(__dir, "..", "..", "bin", "search.mjs");
-
-function uniqueStrings(items, limit = Infinity) {
-	const seen = new Set();
-	const out = [];
-	for (const item of items || []) {
-		const clean = trimText(String(item || ""), 1000);
-		if (!clean || seen.has(clean)) continue;
-		seen.add(clean);
-		out.push(clean);
-		if (out.length >= limit) break;
-	}
-	return out;
-}
 
 // Life-or-death: 1 angle not 3 — 3 parallel all-engine searches = 12 tabs contending on port 9222, 30s wall. 1 angle = 4 tabs, 10s.
 // For simple queries ("What is X"), 1 angle is enough; complex queries use iterative mode with 3+ angles anyway.
@@ -82,94 +63,6 @@ export function mergeSourcesByUrl(existing, incoming) {
 		}
 	}
 	return Array.from(urlMap.values());
-}
-
-// Build engine-matching regex from ALL_ENGINES so new engines are auto-forwarded
-const _enginePattern = ALL_ENGINES.join("|");
-const _engineRegex = new RegExp(`^\\[(${_enginePattern})\\]`);
-
-function shouldForwardChildStderr(line) {
-	return (
-		/^PROGRESS:/.test(line) ||
-		/^\[greedysearch\]/.test(line) ||
-		_engineRegex.test(line) ||
-		/^GreedySearch Chrome/.test(line) ||
-		/^Launching GreedySearch Chrome/.test(line) ||
-		/^Headless mode/.test(line) ||
-		/^Ready\.?$/.test(line)
-	);
-}
-
-async function runFastAllSearch(query, { locale = null, short = true } = {}) {
-	const args = [SEARCH_BIN, "all", "--inline", "--stdin", "--fast"];
-	if (!short) args.push("--full");
-	if (locale) args.push("--locale", locale);
-
-	return new Promise((resolve, reject) => {
-		const proc = spawn(process.execPath, args, {
-			stdio: ["pipe", "pipe", "pipe"],
-			env: { ...process.env, GREEDY_SEARCH_RESEARCH_CHILD: "1" },
-		});
-		proc.stdin.write(query);
-		proc.stdin.end();
-
-		let out = "";
-		let err = "";
-		let stderrBuffer = "";
-		proc.stdout.on("data", (d) => (out += d));
-		proc.stderr.on("data", (d) => {
-			err += d;
-			stderrBuffer += d.toString();
-			const lines = stderrBuffer.split("\n");
-			stderrBuffer = lines.pop() || "";
-			for (const line of lines) {
-				if (shouldForwardChildStderr(line)) {
-					process.stderr.write(`${line}\n`);
-				}
-			}
-		});
-		const t = setTimeout(() => {
-			proc.kill();
-			reject(new Error(`research child search timed out for: ${query}`));
-		}, 140000);
-		proc.on("close", (code) => {
-			clearTimeout(t);
-			if (code !== 0) {
-				reject(new Error(err.trim() || `search child exited with code ${code}`));
-				return;
-			}
-			try {
-				resolve(JSON.parse(out.trim()));
-			} catch {
-				reject(new Error(`Invalid JSON from research child: ${out.slice(0, 200)}`));
-			}
-		});
-	});
-}
-
-function annotateFetchedSourcesWithIds(fetchedSources, sources) {
-	const byUrl = new Map();
-	for (const source of sources || []) {
-		const key = normalizeUrl(
-			source?.canonicalUrl || source?.finalUrl || source?.url,
-		);
-		if (key && source?.id) byUrl.set(key, source.id);
-	}
-	return (fetchedSources || []).map((source, index) => {
-		const key = normalizeUrl(
-			source?.finalUrl || source?.canonicalUrl || source?.url,
-		);
-		return {
-			...source,
-			id: source?.id || byUrl.get(key) || `F${index + 1}`,
-		};
-	});
-}
-
-function questionProgress(questions) {
-	const total = questions.length;
-	const closed = questions.filter((q) => q.status === "closed").length;
-	return { total, closed, open: Math.max(0, total - closed) };
 }
 
 /** Claims as a synthesis has them (normalizeSynthesisPayload), from the evidence itself. */
@@ -232,7 +125,7 @@ export async function runSimpleResearchMode({
 	const angleOutcomes = [];
 	for (const angle of searchAngles) {
 		try {
-			const value = await runFastAllSearch(angle, { locale, short: true });
+			const value = await runChildSearch(angle, { locale, short: true });
 			angleOutcomes.push({ status: "fulfilled", value });
 		} catch (reason) {
 			angleOutcomes.push({ status: "rejected", reason });

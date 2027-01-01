@@ -81,6 +81,21 @@ async function runNode(args, timeoutSec = 60) {
 	});
 }
 
+const alive = (pid) => {
+	try {
+		return process.kill(pid, 0);
+	} catch {
+		return false;
+	}
+};
+
+/** Waits up to 5s for processes that were told to end. */
+async function ended(...pids) {
+	const deadline = Date.now() + 5000;
+	while (pids.some(alive) && Date.now() < deadline)
+		await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
 function checkJson(file, checkFn) {
 	try {
 		const data = JSON.parse(readFileSync(file, "utf8"));
@@ -174,13 +189,6 @@ setTimeout(() => {}, 60000);
 		const { runSearch } = await import(
 			pathToFileURL(join(root, "src", "search-bin.mjs"))
 		);
-		const alive = (pid) => {
-			try {
-				return process.kill(pid, 0);
-			} catch {
-				return false;
-			}
-		};
 		const cancel = new AbortController();
 		let pids = {};
 		const result = await runSearch(
@@ -194,15 +202,46 @@ setTimeout(() => {}, 60000);
 				},
 			},
 		);
-		const deadline = Date.now() + 5000;
-		while ((alive(pids.search) || alive(pids.extractor)) && Date.now() < deadline)
-			await new Promise((resolve) => setTimeout(resolve, 50));
+		await ended(pids.search, pids.extractor);
 		const check = (ok, label) => (ok ? passMsg(label) : failMsg(label));
 		check(result.error?.code === "aborted", "cancel: the search says it was aborted");
 		check(pids.search > 0 && !alive(pids.search), "cancel: the child search is gone");
 		check(pids.extractor > 0 && !alive(pids.extractor), "cancel: its extractor is gone");
 		check(pids.chrome > 0 && alive(pids.chrome), "cancel: Chrome is still up");
 		for (const pid of Object.values(pids)) if (alive(pid)) process.kill(pid);
+	}
+
+	subsection("A research search that takes too long stops its engines");
+	{
+		// Recurrence: on Linux and macOS only the child search was ended, and its
+		// extractors kept driving Chrome into the next round. The real child search
+		// and extractor runner, with an extractor that never answers.
+		const root = join(resultsDir, "child-timeout");
+		cpSync(join(__dir, "src"), join(root, "src"), { recursive: true });
+		mkdirSync(join(root, "bin"));
+		mkdirSync(join(root, "extractors"));
+		const pidFile = join(root, "pid");
+		writeFileSync(
+			join(root, "bin", "search.mjs"),
+			`import { runExtractor } from "../src/search/engines.mjs";\nawait runExtractor("stuck.mjs", "q");\n`,
+		);
+		writeFileSync(
+			join(root, "extractors", "stuck.mjs"),
+			`import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetTimeout(() => {}, 60000);\n`,
+		);
+		const { runChildSearch } = await import(
+			pathToFileURL(join(root, "src", "search", "child-search.mjs"))
+		);
+		const message = await runChildSearch("q", { timeoutMs: 3000 }).then(
+			() => "answered",
+			(error) => error.message,
+		);
+		const extractor = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0;
+		if (extractor) await ended(extractor);
+		const check = (ok, label) => (ok ? passMsg(label) : failMsg(label));
+		check(message.includes("timed out"), "child timeout: the round is told");
+		check(extractor > 0 && !alive(extractor), "child timeout: the extractor is gone");
+		if (extractor && alive(extractor)) process.kill(extractor);
 	}
 
 	subsection("Tool contract parity — one layer feeds tool/MCP/CLI");
@@ -1430,7 +1469,7 @@ END_JSON`,
 
 	subsection("Provenance Sidecar — writeProvenanceSidecar");
 	const { writeProvenanceSidecar } = await import("./src/search/research.mjs");
-	const { existsSync, rmSync } = await import("node:fs");
+	const { rmSync } = await import("node:fs");
 	const { tmpdir } = await import("node:os");
 
 	const testProvenanceDir = join(
