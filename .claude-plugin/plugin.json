@@ -6,7 +6,7 @@
     "name": "Apostolos Mantzaris",
     "email": "apmantza@gmail.com"
   },
-  "repository": "https://github.com/apmantza/GreedySearch-claude",
+  "repository": "https://github.com/apmantza/GreedySearch-pi",
   "license": "MIT",
   "keywords": ["search", "perplexity", "google", "chatgpt", "gemini", "research", "web-search"],
   "skills": "./skills/"
