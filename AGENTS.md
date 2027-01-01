@@ -93,7 +93,7 @@ GREEDY_SEARCH_VISIBLE=1
 
 ## Research mode
 
-Research mode lives in `src/search/research.mjs` (the rounds) and `src/search/research/` (their steps), and is orchestrated from `bin/search.mjs` before the normal `engine === "all"` path.
+Research mode lives in `src/search/research.mjs` (the order of things) and `src/search/research/` (the steps; `rounds.mjs` has one function per step of a round), and is orchestrated from `bin/search.mjs` before the normal `engine === "all"` path.
 
 Usage:
 

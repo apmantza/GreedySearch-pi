@@ -2,7 +2,7 @@
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { uniqueStrings } from "./text.mjs";
+import { log, uniqueStrings } from "./text.mjs";
 
 const DEFAULT_RESEARCH_BUNDLE_ROOT = join(
 	process.cwd(),
@@ -338,9 +338,7 @@ export async function writeResearchBundle({
 			manifest,
 		});
 	} catch (sidecarError) {
-		process.stderr.write(
-			`[greedysearch] Provenance sidecar write failed (non-critical): ${sidecarError.message}\n`,
-		);
+		log(`Provenance sidecar write failed (non-critical): ${sidecarError.message}`);
 	}
 
 	return {

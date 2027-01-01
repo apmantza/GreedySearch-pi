@@ -4,6 +4,7 @@ import { trimText } from "../sources.mjs";
 import { runGeminiPrompt } from "../synthesis-runner.mjs";
 import {
 	jaccardSimilarity,
+	log,
 	parseGeminiJson,
 	sanitizeResearchQuery,
 } from "./text.mjs";
@@ -305,9 +306,7 @@ export async function evaluateResearchQuality(
 			evaluationError: "",
 		};
 	} catch (error) {
-		process.stderr.write(
-			`[greedysearch] Quality evaluation failed: ${error.message}\n`,
-		);
+		log(`Quality evaluation failed: ${error.message}`);
 		return {
 			score:
 				qualityHistory.length > 0 ? qualityHistory[qualityHistory.length - 1] : 5,

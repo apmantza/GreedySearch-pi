@@ -1,6 +1,9 @@
-// src/search/research/report.mjs — The prompts for the final report.
+// src/search/research/report.mjs — The final report: its prompts, and asking Gemini to write it.
 
 import { trimText } from "../sources.mjs";
+import { runGeminiPrompt } from "../synthesis-runner.mjs";
+import { reportFields } from "../synthesis.mjs";
+import { log, parseGeminiJson } from "./text.mjs";
 
 export function buildFinalReportPrompt(
 	originalQuery,
@@ -148,4 +151,63 @@ export function buildSynthesisFromEvidencePrompt(
 		),
 		"END_JSON",
 	].join("\n");
+}
+
+/**
+ * Have Gemini write the final report from the rounds or, if that gives no
+ * claims, straight from the evidence. If both fail, the learnings are the answer.
+ */
+export async function writeReport(state) {
+	const { query, rounds, learnings, sources, questions, evidence } = state;
+	let synthesis = {
+		answer: learnings.length
+			? learnings.map((learning) => `- ${learning}`).join("\n")
+			: "Research completed, but no structured learnings were extracted.",
+		agreement: { level: "mixed", summary: "Research synthesis fallback." },
+		differences: [],
+		caveats: [],
+		claims: [],
+		recommendedSources: sources.slice(0, 4).map((source) => source.id),
+		synthesized: false,
+	};
+	try {
+		const raw = await runGeminiPrompt(
+			buildFinalReportPrompt(query, rounds, sources, questions, evidence),
+			{ timeoutMs: 180000 },
+		);
+		const report = reportFields(parseGeminiJson(raw, {}));
+		synthesis = {
+			...synthesis,
+			...report,
+			rawAnswer: raw.answer || "",
+			geminiSources: raw.sources || [],
+			// An empty report must not keep the evidence fallback from running.
+			synthesized: Array.isArray(report?.claims) && report.claims.length > 0,
+		};
+	} catch (error) {
+		log(`Final report failed: ${error.message}`);
+		synthesis.error = error.message;
+	}
+	if (synthesis.synthesized || evidence.length === 0) return synthesis;
+
+	// This rescues runs whose learning prompts failed (e.g. Gemini refused the
+	// input for a moment) but whose evidence was still captured.
+	log("Falling back to evidence-based synthesis (no per-round learnings).");
+	try {
+		const raw = await runGeminiPrompt(
+			buildSynthesisFromEvidencePrompt(query, sources, questions, evidence),
+			{ timeoutMs: 180000 },
+		);
+		return {
+			...synthesis,
+			...reportFields(parseGeminiJson(raw, {})),
+			rawAnswer: raw.answer || synthesis.answer || "",
+			geminiSources: raw.sources || synthesis.geminiSources || [],
+			synthesized: true,
+			synthesisMode: "evidence_fallback",
+		};
+	} catch (error) {
+		log(`Evidence-based synthesis failed: ${error.message}`);
+		return { ...synthesis, evidenceFallbackError: error.message };
+	}
 }

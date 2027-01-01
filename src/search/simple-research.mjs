@@ -23,7 +23,7 @@ import {
 	questionProgress,
 	reconcileQuestionsFromSynthesis,
 } from "./research/questions.mjs";
-import { uniqueStrings } from "./research/text.mjs";
+import { log, progress, uniqueStrings } from "./research/text.mjs";
 import { writeResearchBundle } from "./research/bundle.mjs";
 import { parseStructuredJson, reportFields } from "./synthesis.mjs";
 import { writeSourcesToFiles } from "./file-sources.mjs";
@@ -93,9 +93,7 @@ export async function runSimpleResearchMode({
 	const questions = createQuestionLedger(query);
 	const extractedSourceKeys = new Set();
 
-	process.stderr.write(
-		`[greedysearch] Simple research mode: single-pass for "${trimText(query, 80)}"\n`,
-	);
+	log(`Simple research mode: single-pass for "${trimText(query, 80)}"`);
 
 	const searchAnglesCount = 1;
 	const totalSteps = searchAnglesCount + 1 + 2; // 1 search + fetch + 2 synth calls
@@ -142,14 +140,12 @@ export async function runSimpleResearchMode({
 			const sources = buildSourceRegistry(result, angle);
 			combinedSources = mergeSourcesByUrl(combinedSources, sources);
 		} else {
-			process.stderr.write(
-				`[greedysearch] Simple search angle "${angle}" failed: ${outcome.reason.message}\n`,
-			);
+			log(`Simple search angle "${angle}" failed: ${outcome.reason.message}`);
 		}
 	}
 
 	// Step 2: Fetch top sources
-	process.stderr.write("PROGRESS:research:simple:fetching\n");
+	progress("simple:fetching");
 	if (combinedSources.length > 0) {
 		try {
 			progressTracker.startFetch(
@@ -165,9 +161,7 @@ export async function runSimpleResearchMode({
 			combinedSources = mergeFetchDataIntoSources(combinedSources, fetchedSources);
 		} catch (error) {
 			progressTracker.endFetch(false);
-			process.stderr.write(
-				`[greedysearch] Source fetching failed: ${error.message}\n`,
-			);
+			log(`Source fetching failed: ${error.message}`);
 		}
 	}
 	fetchedSources = annotateFetchedSourcesWithIds(
@@ -176,7 +170,7 @@ export async function runSimpleResearchMode({
 	);
 
 	// Step 3: Goal-based evidence extraction (single pass)
-	process.stderr.write("PROGRESS:research:simple:evidence\n");
+	progress("simple:evidence");
 	let evidenceItems = [];
 	try {
 		const evidenceRun = await extractEvidenceFromSources({
@@ -222,13 +216,11 @@ export async function runSimpleResearchMode({
 			}
 		}
 	} catch (error) {
-		process.stderr.write(
-			`[greedysearch] Evidence extraction failed: ${error.message}\n`,
-		);
+		log(`Evidence extraction failed: ${error.message}`);
 	}
 
 	// Step 4: Single-pass synthesis — life-or-death: evidence already contains quoted evidence + answers, build synthesis locally (no 2nd Gemini) when evidence exists
-	process.stderr.write("PROGRESS:research:simple:synthesizing\n");
+	progress("simple:synthesizing");
 	let synthesis = {
 		answer: "",
 		agreement: { level: "mixed", summary: "Single-pass synthesis." },
@@ -269,14 +261,12 @@ export async function runSimpleResearchMode({
 			synthesis.synthesized =
 				Array.isArray(synthesis.claims) && synthesis.claims.length > 0;
 		} catch (error) {
-			process.stderr.write(
-				`[greedysearch] Final synthesis failed: ${error.message}\n`,
-			);
+			log(`Final synthesis failed: ${error.message}`);
 		}
 	}
 
 	// Step 5: Citation audit + floor check
-	process.stderr.write("PROGRESS:research:simple:audit\n");
+	progress("simple:audit");
 	const citationAudit = auditCitations(synthesis.answer || "", combinedSources);
 
 	// Citation URL reachability check
@@ -313,7 +303,7 @@ export async function runSimpleResearchMode({
 	let bundle = null;
 	let fetchedFiles;
 	if (writeBundle) {
-		process.stderr.write("PROGRESS:research:simple:bundle\n");
+		progress("simple:bundle");
 		try {
 			bundle = await writeResearchBundle({
 				query,
@@ -351,9 +341,7 @@ export async function runSimpleResearchMode({
 			fetchedFiles = bundle.sourceFiles;
 			delete bundle.sourceFiles;
 		} catch (error) {
-			process.stderr.write(
-				`[greedysearch] Research bundle write failed: ${error.message}\n`,
-			);
+			log(`Research bundle write failed: ${error.message}`);
 			bundle = { error: error.message || String(error) };
 			fetchedFiles = await writeSourcesToFiles(fetchedSources);
 		}
@@ -361,7 +349,7 @@ export async function runSimpleResearchMode({
 		fetchedFiles = await writeSourcesToFiles(fetchedSources);
 	}
 
-	process.stderr.write("PROGRESS:research:done\n");
+	progress("done");
 	progressTracker.endRound();
 	progressTracker.finish();
 
