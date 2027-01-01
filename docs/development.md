@@ -8,7 +8,8 @@
 - `extractors/` — engine-specific browser automation.
 - `src/search/` — search pipeline, Chrome lifecycle, recovery, synthesis,
   source ranking, and research orchestration.
-- `test.mjs`, `test-suite/`, `test/` — unit and smoke tests.
+- `tests/` — tests by area, without Chrome or the internet; `tests/live/` asks the
+  real engines. `test-suite/` and `test/` hold sample pages and fetcher tools.
 
 Pi loads this extension through `jiti`; TypeScript does not need to be
 precompiled for Pi runtime.
@@ -18,8 +19,21 @@ precompiled for Pi runtime.
 ```bash
 npm run check:lockfile
 npm run lint
-node test.mjs unit
+npm test                 # a few seconds; also run by CI
 npm pack --dry-run --json
+```
+
+One area, or one test by name (Node 22+):
+
+```bash
+node --test tests/recovery.test.mjs
+node --test --test-name-pattern "signup wall" "tests/*.test.mjs"
+```
+
+The real engines, in GreedySearch's own Chrome. Takes several minutes, and uses settings of its own instead of `~/.pi/greedyconfig`:
+
+```bash
+npm run test:live
 ```
 
 Jiti load check:

@@ -10,10 +10,9 @@ results/
 # BUT: keep extractor source files (they're native .mjs, not compiled)
 !extractors/*.mjs
 !bin/*.mjs
-!test.mjs
 !src/**/*.mjs
 !test/**/*.mjs
-!tests/*.mjs
+!tests/**/*.mjs
 !roam/**/*.mjs
 !scripts/*.mjs
 !scripts/lib/*.mjs
@@ -41,5 +40,3 @@ refactor.md
 docs/plans/
 nul
 
-# Local dev test file
-test_unit.mjs

@@ -172,7 +172,7 @@ Two subtle bugs to know about when modifying the extractor:
 
 ### Gemini
 
-Google serves two page layouts at once, and one browser can get both within a minute (seen 2027-01-01). `extractors/gemini-page.mjs` reads either one and lists their markers; `test.mjs` checks it against the markup of both. Keep both until the old one is gone.
+Google serves two page layouts at once, and one browser can get both within a minute (seen 2027-01-01). `extractors/gemini-page.mjs` reads either one and lists their markers; `tests/gemini-page.test.mjs` checks it against the markup of both. Keep both until the old one is gone.
 
 `extractors/gemini.mjs`:
 
@@ -188,7 +188,7 @@ The same `[data-message-author-role]`-style "find the response after the last us
 Fast automated checks:
 
 ```bash
-npm test unit
+npm test                 # tests/*.test.mjs, one file per area; needs Node 22+
 node - <<'NODE'
 import { createJiti } from 'file:///C:/Users/R3LiC/AppData/Roaming/npm/node_modules/@earendil-works/pi-coding-agent/node_modules/jiti/lib/jiti.mjs';
 const jiti = createJiti(import.meta.url, { interopDefault: true });
@@ -217,6 +217,12 @@ node scripts/stealth-check.mjs --json  # machine-readable output
 ```
 
 Baseline is auto-saved on first normal run to `~/.greedysearch/stealth-baseline.json`.
+
+Live check of every engine, synthesis and research (several minutes, GreedySearch's own Chrome):
+
+```bash
+npm run test:live
+```
 
 Useful live smoke checks:
 
@@ -276,7 +282,7 @@ Releases are fully automated via `.github/workflows/release.yml`. The flow mirro
    ```bash
    npm run check:lockfile  # package.json ↔ package-lock.json sync
    npm run lint            # node --check on all .mjs files
-   node test.mjs unit      # 86+ unit tests
+   npm test                # unit tests
    ```
 
 5. **Commit and push to master** with a clear conventional message (e.g. `release: 2.0.0`).

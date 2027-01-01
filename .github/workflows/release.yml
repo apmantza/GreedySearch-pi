@@ -91,7 +91,7 @@ jobs:
 
       - name: Run unit tests
         if: steps.meta.outputs.needs_npm_publish == 'true'
-        run: npm run test:unit
+        run: npm test
 
       # Smoke-load the shipped entry the same way the pi runtime does (jiti).
       # pi-coding-agent is a peer dependency that only exists inside the pi

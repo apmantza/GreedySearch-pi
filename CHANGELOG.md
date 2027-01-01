@@ -8,6 +8,8 @@
 
 ### Changed
 
+- **Tests are split by area and run with `node --test`** (`tests/`, `package.json`, `.github/workflows/ci.yml`) — `npm test` runs the ones that need neither Chrome nor the internet, in seconds; `npm run test:live` asks the real engines, without touching `~/.pi/greedyconfig`. They replace `test.mjs`, `test.sh` and `scripts/run-tests.ps1`, whose shell half still tested removed engines and commands. The package no longer ships its tests.
+
 - **Searches take turns on the whole machine** (`src/search/turn.mjs`, `src/search-bin.mjs`, `bin/search.mjs`, `bin/mcp.mjs`, `src/tools/shared.ts`) — they all drive one Chrome, and two at once broke each other. Now a search from Pi, Pi Roam, the MCP server or the CLI waits for the one that is running (local port 19222; see `docs/runtime.md`). The three surfaces run the CLI through one shared runner, which also sets one time limit of 5 minutes (Pi had 15, MCP 6; `GREEDY_SEARCH_TIMEOUT_MS` changes it), starts it when the search gets its turn, and stops a cancelled search together with its extractors. The MCP server now honours `notifications/cancelled`.
 
 - **A council of AIs, not web search** (`src/tool-contract.mjs`, `src/search-bin.mjs`, `bin/mcp.mjs`, docs, manifests) — the tool now says what it is for: a second opinion on a decision, comparison or claim, and not finding pages. On Pi, MCP and Pi Roam the combined answer is on by default, so a call takes longer and returns `_synthesis` with where the engines agree and differ; pass `synthesize: false` for the separate answers alone. MCP's text shows the agreement and differences too. The CLI still needs `--synthesize`.

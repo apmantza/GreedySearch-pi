@@ -9,8 +9,7 @@ node_modules/
 *.bak
 results/
 test/
-test.mjs
-test.sh
+tests/
 package-lock.json
 nul
 newfeaturesideas.md
