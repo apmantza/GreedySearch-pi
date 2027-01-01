@@ -25,6 +25,13 @@ greedysearch({ query: "What is Redis?", depth: "research", researchScale: "quick
 
 - `engine` — `all` by default. Supported individual engines:
   `perplexity`, `google`, `chatgpt`, `gemini`, and `semantic-scholar`.
+  `semantic-scholar` is an academic-paper search (use research queries,
+  not trivia). On networks where Perplexity gates anonymous queries
+  behind a signup wall, `engine: "perplexity"` returns a clear
+  "requires sign-in" error: sign in once via `/greedy-visible` (or
+  `node bin/visible.mjs`) — the shared Chrome profile keeps the session
+  for later headless runs. `engine: "all"` treats the wall as a
+  non-fatal per-engine error and answers from the remaining engines.
 - `synthesize` — for `engine: "all"`, synthesize fetched sources with the
   synthesizer configured in `~/.pi/greedyconfig` (`synthesizer` key).
 - `depth` — set to `"research"` to run the iterative research workflow.

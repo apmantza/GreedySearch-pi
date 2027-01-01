@@ -381,7 +381,7 @@ if (["", "all", "unit", "quick", "smoke", "synth"].includes(mode)) {
 	const signupWallCandidates = findHeadlessBlockedEngines({
 		perplexity: {
 			error:
-				"Error: Perplexity requires sign-in — anonymous queries are gated behind an account (signup wall)",
+				"Error: Perplexity requires sign-in — anonymous queries are blocked by a signup wall from this network. Sign in once via /greedy-visible (or `node bin/visible.mjs`), then retry; the shared Chrome profile keeps the session for headless runs.",
 		},
 	});
 	if (signupWallCandidates.length === 0) {

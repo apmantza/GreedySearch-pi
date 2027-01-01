@@ -938,7 +938,15 @@ async function main() {
 			}
 		}
 
-		process.stderr.write(`Error: ${e.message}\n`);
+		// runExtractor builds the Error message from the child's stderr, which was
+		// already forwarded line-by-line above (including the extractor's own
+		// `Error: …` line). Re-printing `Error: ${message}` doubled the prefix
+		// ("Error: Error: …") on single-engine failures.
+		const message = String(e?.message ?? e);
+		const childStderrForwarded = process.env.GREEDY_SEARCH_CHILD_STDERR !== "0";
+		const alreadyLogged =
+			childStderrForwarded && /(^|\n)Error: /.test(message);
+		if (!alreadyLogged) process.stderr.write(`Error: ${message}\n`);
 		process.exit(1);
 	}
 }

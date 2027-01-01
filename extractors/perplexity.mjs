@@ -546,7 +546,7 @@ async function main() {
 		) {
 			env.blockedBy = "login-required";
 			throw new Error(
-				"Perplexity requires sign-in — anonymous queries are gated behind an account (signup wall)",
+				"Perplexity requires sign-in — anonymous queries are blocked by a signup wall from this network. Sign in once via /greedy-visible (or `node bin/visible.mjs`), then retry; the shared Chrome profile keeps the session for headless runs.",
 			);
 		}
 
