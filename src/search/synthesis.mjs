@@ -56,6 +56,41 @@ export function parseStructuredJson(text) {
 	return null;
 }
 
+/**
+ * A research report as the model wrote it, with the fields that OUTPUT_SCHEMA in
+ * tool-contract.mjs declares in the declared types. One that is missing or
+ * beyond repair is left out, so that spreading this keeps the caller's own.
+ * Unlike normalizeSynthesisPayload it shortens nothing: a report is long.
+ */
+export function reportFields(parsed) {
+	const { answer, agreement, claims, error: _error, ...out } = parsed ?? {};
+	const texts = (value) =>
+		(Array.isArray(value) ? value : [value]).filter(
+			(item) => typeof item === "string" && item.trim(),
+		);
+	for (const key of ["differences", "caveats", "recommendedSources"]) {
+		if (key in out) out[key] = texts(out[key]);
+	}
+	if (typeof answer === "string" && answer.trim()) out.answer = answer;
+	if (typeof agreement?.level === "string") {
+		out.agreement = {
+			level: agreement.level,
+			summary: texts(agreement.summary).join(" "),
+		};
+	}
+	if (Array.isArray(claims)) {
+		out.claims = claims
+			.map((item) => (typeof item === "string" ? { claim: item } : item))
+			.filter((item) => typeof item?.claim === "string" && item.claim.trim())
+			.map((item) => ({
+				...item,
+				support: texts(item.support)[0] ?? "moderate",
+				sourceIds: texts(item.sourceIds),
+			}));
+	}
+	return out;
+}
+
 export function normalizeSynthesisPayload(
 	payload,
 	sources,

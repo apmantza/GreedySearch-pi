@@ -30,17 +30,89 @@ function stopAll(proc) {
 	}
 }
 
+/** Some hosts wrap string params in double quotes of their own (issue #2). */
+const clean = (value) =>
+	typeof value === "string" ? value.trim().replace(/^"|"$/g, "") : "";
+
 /**
- * One run of the CLI, the query on stdin so that the process list does not show
- * it. Resolves with its JSON; rejects with an Error whose `code` is "aborted",
- * "timeout", "exit_error", "bad_json" or the spawn's own. It settles once the
- * process is gone. The time limit starts when the search gets its turn.
+ * How the CLI is called for a tool call's params (TOOL_PARAMS in
+ * tool-contract.mjs): its arguments and environment, and what they ask for.
  */
-export function runSearchCli(
-	args,
-	query,
-	{ cwd, env = process.env, signal, onLine = () => {} } = {},
-) {
+export function searchCall(params) {
+	const research = clean(params.depth) === "research";
+	const engine = research ? "all" : clean(params.engine) || "all";
+	const synthesize = !research && engine === "all" && params.synthesize === true;
+	const visible =
+		params.visible === true || process.env.GREEDY_SEARCH_VISIBLE === "1";
+	// Always the full answer: the CLI's ~300-char preview is for people, and
+	// would silently cut what an agent reasons over.
+	const args = [engine, "--inline", "--stdin", "--full"];
+	if (research) args.push("--depth", "research");
+	const scale = clean(params.researchScale);
+	if (research && scale) args.push("--research-scale", scale);
+	if (synthesize) args.push("--synthesize");
+	// Left out, the CLI takes the machine's: GREEDY_SEARCH_LOCALE, then /set-greedy-locale.
+	const locale = clean(params.locale);
+	if (locale) args.push("--locale", locale);
+	args.push(visible ? "--always-visible" : "--headless");
+	const env = visible
+		? {
+				...process.env,
+				GREEDY_SEARCH_VISIBLE: "1",
+				GREEDY_SEARCH_ALWAYS_VISIBLE: "1",
+			}
+		: process.env;
+	return { engine, research, synthesize, args, env };
+}
+
+/**
+ * Why a search that ended well has no answer, or undefined when it has one. A
+ * single engine's `error` is a text at the top of the result; with several
+ * engines each has its own.
+ */
+function failureOf(result) {
+	if (typeof result.error === "string") return result.error;
+	const engines = Object.entries(result).filter(
+		([name, value]) =>
+			!name.startsWith("_") &&
+			typeof value === "object" &&
+			value !== null &&
+			!Array.isArray(value),
+	);
+	if (engines.length === 0 || engines.some(([, { error }]) => !error)) return;
+	const reasons = engines.map(([name, { error }]) => `${name}: ${error}`);
+	return `no engine answered: ${reasons.join("; ")}`;
+}
+
+/**
+ * Runs the search of a tool call and resolves with its result as OUTPUT_SCHEMA
+ * in tool-contract.mjs has it: a search that failed says so in `ok` and `error`,
+ * and never rejects. `error.code` is "no_answer", "aborted", "timeout",
+ * "exit_error", "bad_json" or the spawn's own.
+ */
+export async function runSearch(params, options) {
+	const failed = (code, message) => ({
+		ok: false,
+		error: { code, message, retryable: code !== "bad_json" },
+	});
+	try {
+		const result = await runCli(params, options);
+		const failure = failureOf(result);
+		return failure === undefined
+			? { ok: true, ...result }
+			: { ...result, ...failed("no_answer", failure) };
+	} catch (error) {
+		return failed(error.code ?? "search_failed", error.message);
+	}
+}
+
+/**
+ * The CLI's JSON. The query goes on stdin so that the process list does not show
+ * it. It settles once the process is gone. The time limit starts when the
+ * search gets its turn.
+ */
+function runCli(params, { cwd, signal, onLine = () => {} } = {}) {
+	const { args, env } = searchCall(params);
 	return new Promise((resolve, reject) => {
 		const fail = (code, message) =>
 			reject(Object.assign(new Error(message), { code }));
@@ -111,6 +183,6 @@ export function runSearchCli(
 		});
 		// A process that ended before it read the query closes the pipe; `close` says how it ended.
 		proc.stdin.on("error", () => {});
-		proc.stdin.end(query);
+		proc.stdin.end(params.query);
 	});
 }

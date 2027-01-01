@@ -1,35 +1,122 @@
 // src/tool-contract.mjs — single source of truth for the greedysearch tool
-// contract, shared by all three surfaces:
+// contract, shared by all four surfaces:
 //
 //   * pi tool (src/tools/greedy-search-handler.ts) — renders TypeBox schemas
 //   * MCP (bin/mcp.mjs)                            — renders JSON Schema
+//   * Pi Roam plugin (roam/worker.ts)              — builds its own schema
 //   * CLI (bin/search.mjs)                         — renders --help text
 //
-// One change lands here; all three surfaces follow. Descriptions are
-// deliberately terse — they sit in every agent context window.
-
-import { ENGINES } from "./search/constants.mjs";
+// One change lands here; all of them follow. src/search-bin.mjs turns the
+// params into CLI flags. Descriptions are deliberately terse — they sit in
+// every agent context window.
+//
+// This module imports nothing, so loading it in a host process has no side
+// effects (search/constants.mjs reads and writes ~/.pi).
 
 export const TOOL_NAME = "greedysearch";
 
 export const TOOL_DESCRIPTION =
-	'Searches the live web via Perplexity, Google AI, ChatGPT, and Gemini (no API keys), with opt-in Semantic Scholar. engine="all" fans out to the configured engines and fetches top sources; synthesize adds a synthesis pass; depth="research" runs an iterative, cited research bundle. Reports streaming progress as each engine completes.';
+	'Searches the live web via Perplexity, Google AI, ChatGPT, and Gemini (no API keys), with opt-in Semantic Scholar. engine="all" fans out to the configured engines and fetches top sources; synthesize adds a synthesis pass; depth="research" runs an iterative, cited research bundle.';
 
 export const TOOL_PROMPT_SNIPPET =
 	"Multi-engine AI web search with streaming progress";
 
-// Canonical engine names, in fan-out order. Derived from the runtime
-// registry (aliases map to the same extractor script) so the text can never
-// list an engine the CLI cannot run.
-const CANONICAL_ORDER = [
+// Canonical engine names, in fan-out order. test.mjs checks each against the
+// runtime registry (ENGINES in src/search/constants.mjs).
+export const CANONICAL_ENGINES = [
 	"perplexity",
 	"google",
 	"chatgpt",
 	"gemini",
 	"semantic-scholar",
 ];
-export const CANONICAL_ENGINES = CANONICAL_ORDER.filter(
-	(e) => ENGINES[e] !== undefined,
+
+const TEXT = { type: "string" };
+const TEXTS = { type: "array", items: TEXT };
+const open = (properties, required = []) => ({
+	type: "object",
+	properties,
+	required,
+	additionalProperties: true,
+});
+const listOf = (items) => ({ type: "array", items });
+
+const ENGINE_SOURCES = listOf(open({ url: TEXT, title: TEXT }, ["url"]));
+
+/**
+ * What a tool call gives back as data: on Pi and MCP as `structuredContent`, on
+ * Pi Roam as the tool's value. It names what a caller needs; the rest of the
+ * CLI's output passes through undeclared. runSearch() in search-bin.mjs makes it.
+ */
+export const OUTPUT_SCHEMA = open(
+	{
+		ok: {
+			type: "boolean",
+			description: "Whether any engine answered; if false, see error",
+		},
+		error: open({ code: TEXT, message: TEXT, retryable: { type: "boolean" } }, [
+			"code",
+			"message",
+			"retryable",
+		]),
+		answer: { ...TEXT, description: "One engine's answer (markdown)" },
+		sources: { ...ENGINE_SOURCES, description: "That engine's sources" },
+		...Object.fromEntries(
+			CANONICAL_ENGINES.map((name) => [
+				name,
+				{
+					...open({ answer: TEXT, sources: ENGINE_SOURCES, error: TEXT }),
+					description: 'With engine "all": this engine\'s own result',
+				},
+			]),
+		),
+		_synthesis: {
+			...open({
+				answer: TEXT,
+				agreement: open({ level: TEXT, summary: TEXT }),
+				differences: TEXTS,
+				caveats: TEXTS,
+				claims: listOf(open({ claim: TEXT, support: TEXT, sourceIds: TEXTS })),
+				recommendedSources: TEXTS,
+				error: TEXT,
+			}),
+			description:
+				"With synthesize or research: one answer, citing [S1] by the ids in _sources",
+		},
+		_sources: {
+			...listOf(
+				open(
+					{
+						id: TEXT,
+						canonicalUrl: TEXT,
+						title: TEXT,
+						domain: TEXT,
+						sourceType: TEXT,
+						engines: TEXTS,
+						fetch: open({ ok: { type: "boolean" }, snippet: TEXT }),
+					},
+					["id"],
+				),
+			),
+			description: "All engines' sources merged, best first",
+		},
+		_fetchedSources: {
+			...listOf(open({ id: TEXT, contentPath: TEXT })),
+			description: "The sources' full text, each in the file at contentPath",
+		},
+		_research: {
+			...open({
+				gaps: TEXTS,
+				bundle: open({ dir: TEXT, summaryPath: TEXT }),
+			}),
+			description: "With research: open gaps, and the report's files",
+		},
+		_needsHumanVerification: {
+			...open({ engines: TEXTS, message: TEXT }),
+			description: "A person must solve a check in the visible Chrome",
+		},
+	},
+	["ok"],
 );
 
 export const CLI_ENGINE_ALIASES = {

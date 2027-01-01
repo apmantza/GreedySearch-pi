@@ -14,7 +14,7 @@ export const messages = greedySearchPlugin.messages({
 		searchLine: "Multi-engine web search (Perplexity, Google AI, ChatGPT, Gemini) and cited research.",
 		optionsHeading: "Options",
 		localeLabel: "Default locale",
-		localePlaceholder: "en",
+		localePlaceholder: "This machine's",
 		visible: "Visible Chrome",
 		visibleLine: "Show the Chrome window by default (useful for login/captcha). Headless is faster and default.",
 		cardSearched: (query: string) => `Searched for ${query}`,

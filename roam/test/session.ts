@@ -38,7 +38,7 @@ export async function session(t: TestServer): Promise<{ h: TestHarness; settings
 }
 
 /** Gives the session's workspace Greedy Search settings, in the place of `old` if it has some. */
-export async function giveSettings(t: TestServer, h: TestHarness, locale = "en", old?: ThingId): Promise<ThingId> {
+export async function giveSettings(t: TestServer, h: TestHarness, locale = "", old?: ThingId): Promise<ThingId> {
 	const { person } = await owner(t, context);
 	const { thing } = await t.host.root(async (ctx) => {
 		const things = await ctx.get(Things, {});

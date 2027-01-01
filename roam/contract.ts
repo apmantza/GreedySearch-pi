@@ -30,14 +30,14 @@ export const Disabled = arr(Switch);
 
 /** What a person or an agent may set besides the switches. */
 export const Options = obj({
-	/** Default results language (BCP-47-ish tag such as en, de, fr). */
+	/** Default results language (a tag such as en, de, fr); empty is the machine's own (/set-greedy-locale). */
 	locale: str({ max: 16 }),
 	/** Run Chrome visibly by default (headless is default). */
 	visible: bool(),
 });
 export type Options = Static<typeof Options>;
 
-export const DEFAULT_OPTIONS: Options = { locale: "en", visible: false };
+export const DEFAULT_OPTIONS: Options = { locale: "", visible: false };
 
 export const OPTION_CHANGES = {
 	locale: opt(str({ max: 16 })),

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { renderMcpSchema } from "@apmantza/greedysearch-pi/tool-contract";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeThing, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
@@ -81,6 +82,12 @@ describe("the greedy search tool in a session", () => {
 		const { durable } = await h.harness(context);
 		const { callable } = await (await durable.root(context)).agent(context);
 		const names = callable.map(({ name }) => name);
+		// Recurrence: the plugin had its own copy of the parameters, free to drift from Pi's and MCP's.
+		const { properties, required } = callable.find(({ name }) => name === "greedysearch__tools__search")!.parameters as any;
+		const shared = renderMcpSchema();
+		const shape = (all: any) => Object.entries<any>(all).map(([name, { description }]) => [name, description]);
+		assert.deepEqual(shape(properties), shape(shared.properties));
+		assert.deepEqual(required, shared.required);
 		assert.ok(names.includes("greedysearch__tools__search"));
 		assert.ok(names.includes("greedysearch__tools__config"));
 	});
@@ -90,7 +97,7 @@ describe("the greedy search tool in a session", () => {
 			`return await tools.greedysearch__tools__config({ thing: ${JSON.stringify(tools)} });`,
 		);
 		assert.deepEqual(got.disabled, []);
-		assert.equal(got.options.locale, "en");
+		assert.equal(got.options.locale, "");
 		assert.equal(got.options.visible, false);
 	});
 });

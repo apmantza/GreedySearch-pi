@@ -28,7 +28,7 @@ const r = await tools.greedysearch__tools__search({ query: "Cloudflare Turnstile
 return r._sources ?? r;
 ```
 
-**Settings** (per workspace): enable/disable the tool, default locale, and default visible/headless mode.
+**Settings** (per workspace): enable/disable the tool, default language (empty: this machine's, as set by `/set-greedy-locale` or `GREEDY_SEARCH_LOCALE`), and default visible/headless mode.
 
 ## Notes
 

@@ -86,7 +86,8 @@
 	},
 	"exports": {
 		"./roam/contract.ts": "./roam/contract.ts",
-		"./search-bin": "./src/search-bin.mjs"
+		"./search-bin": "./src/search-bin.mjs",
+		"./tool-contract": "./src/tool-contract.mjs"
 	},
 	"chord": {
 		"plugins": [

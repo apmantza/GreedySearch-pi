@@ -17,7 +17,7 @@ import {
 	normalizeUrl,
 	trimText,
 } from "./sources.mjs";
-import { parseStructuredJson } from "./synthesis.mjs";
+import { parseStructuredJson, reportFields } from "./synthesis.mjs";
 import { ALL_ENGINES, RESEARCH_ENGINES } from "./constants.mjs";
 import { runGeminiPrompt } from "./synthesis-runner.mjs";
 import { classifyResearchComplexity } from "./scale-aware.mjs";
@@ -2896,7 +2896,7 @@ export async function runResearchMode({
 			),
 			{ timeoutMs: 180000 },
 		);
-		const parsed = parseGeminiJson(rawReport, {});
+		const parsed = reportFields(parseGeminiJson(rawReport, {}));
 		const hasClaims = Array.isArray(parsed?.claims) && parsed.claims.length > 0;
 		synthesis = {
 			...synthesis,
@@ -2938,7 +2938,9 @@ export async function runResearchMode({
 			const rawEvidenceReport = await runGeminiPrompt(evidencePrompt, {
 				timeoutMs: 180000,
 			});
-			const parsedEvidence = parseGeminiJson(rawEvidenceReport, {});
+			const parsedEvidence = reportFields(
+				parseGeminiJson(rawEvidenceReport, {}),
+			);
 			synthesis = {
 				...synthesis,
 				...parsedEvidence,

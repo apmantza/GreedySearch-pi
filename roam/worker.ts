@@ -18,6 +18,7 @@ import {
 	oneOf,
 	opt,
 	str,
+	type Schema,
 	type Static,
 	until,
 	withTicks,
@@ -44,7 +45,8 @@ import {
 	thingTools,
 	WORKSPACE_FROM,
 } from "@earendil-works/pi-roam/v1/worker/harness";
-import { runSearchCli } from "@apmantza/greedysearch-pi/search-bin";
+import { runSearch, type SearchParams } from "@apmantza/greedysearch-pi/search-bin";
+import { OUTPUT_SCHEMA, TOOL_DESCRIPTION, TOOL_PARAMS } from "@apmantza/greedysearch-pi/tool-contract";
 import {
 	Disabled,
 	OPTION_CHANGES,
@@ -60,21 +62,16 @@ type Held = HeldThing<typeof SearchKind>;
 const MAX_TEXT = 50_000;
 const MAX_SUBJECT = 300;
 
-const ENGINE = oneOf("all", "perplexity", "google", "chatgpt", "gemini", "semantic-scholar");
-const DEPTH = oneOf("research");
-const SCALE = oneOf("quick", "standard", "deep");
-
-const SearchParams = obj({
-	query: str({ min: 1, max: 1000 }),
-	engine: opt(described(ENGINE, "Engine: all (default) or one engine.")),
-	synthesize: opt(described(bool(), "With engine=all, synthesize multi-engine results.")),
-	depth: opt(described(DEPTH, 'Set to "research" for iterative cited research.')),
-	researchScale: opt(described(SCALE, "Research effort: quick, standard, or deep. Omit to auto-classify.")),
-	locale: opt(described(str({ max: 16 }), "Results language (e.g. en, de, fr).")),
-	visible: opt(described(bool(), "Use visible Chrome for this run (headless default).")),
-});
-
-type SearchArgs = Static<typeof SearchParams>;
+/** The tool's parameters, from the contract that Pi, MCP and the CLI share. */
+const Params = obj(
+	Object.fromEntries(
+		Object.entries(TOOL_PARAMS).map(([name, { kind, required, enum: values, desc }]) => {
+			const plain = kind === "boolean" ? bool() : values ? oneOf(...values) : str({ min: 1 });
+			const param = described(plain as Schema, desc);
+			return [name, required ? param : opt(param)];
+		}),
+	),
+);
 
 const Applies = oneOf("in-effect", "overridden", "not-yet", "elsewhere");
 const APPLIES: Readonly<Record<GivenAnswer, Static<typeof Applies>>> = {
@@ -100,6 +97,8 @@ function shownText(text: string): string {
 function summaryOf(result: JsonObject): string {
 	const needsHuman = result._needsHumanVerification as JsonObject | undefined;
 	if (needsHuman) return asText(needsHuman.message) || "Manual verification required.";
+	const error = result.error as JsonObject | undefined;
+	if (error) return `Error: ${asText(error.message)}`;
 	const synthesis = result._synthesis as JsonObject | undefined;
 	if (synthesis && typeof synthesis.answer === "string") {
 		const sources = Array.isArray(result._sources) ? result._sources.length : 0;
@@ -117,56 +116,12 @@ function summaryOf(result: JsonObject): string {
 	return "No results returned.";
 }
 
-function errorObject(message: string, code = "search_failed", retryable = true): JsonObject {
-	return { ok: false, error: { code, message, retryable } };
-}
-
 /** Runs the CLI in `dir`: it writes its sources and research bundles under its working folder. */
-async function runGreedySearch(args: SearchArgs, options: Options, dir: string, context: Context): Promise<JsonObject> {
-	const engine = (args.engine ?? "all").trim() || "all";
-	const visible = args.visible ?? options.visible;
-	const locale = (args.locale ?? options.locale ?? "en").trim() || "en";
-	const flags: string[] = ["--inline", "--stdin", "--full"];
-	if (args.depth === "research") {
-		flags.push("--depth", "research");
-		if (args.researchScale) flags.push("--research-scale", args.researchScale);
-	} else if (args.synthesize === true && engine === "all") {
-		flags.push("--synthesize");
-	}
-	if (locale) flags.push("--locale", locale);
-	flags.push(visible ? "--always-visible" : "--headless");
-
-	const env = { ...process.env };
-	if (visible) {
-		env.GREEDY_SEARCH_VISIBLE = "1";
-		env.GREEDY_SEARCH_ALWAYS_VISIBLE = "1";
-	}
-
+async function runGreedySearch(args: SearchParams, options: Options, dir: string, context: Context): Promise<JsonObject> {
 	mkdirSync(dir, { recursive: true });
-	try {
-		const result = await runSearchCli([engine, ...flags], args.query, { cwd: dir, env, signal: context.abortSignal });
-		return outcomeOf(result as JsonObject);
-	} catch (error) {
-		const { code, message } = error as Error & { code?: string };
-		return errorObject(message, code, code !== "bad_json");
-	}
-}
-
-/**
- * The CLI's result with `ok`. It ends well, too, when no engine answered: then a single engine's `error` is a text at
- * the top, and with several engines each has its own.
- */
-function outcomeOf(result: JsonObject): JsonObject {
-	const failed = (message: string): JsonObject => ({ ...result, ...errorObject(message, "no_answer") });
-	if (typeof result.error === "string") return failed(result.error);
-	const engines = Object.entries(result).filter(
-		(entry): entry is [string, JsonObject] =>
-			!entry[0].startsWith("_") && typeof entry[1] === "object" && entry[1] !== null && !Array.isArray(entry[1]),
-	);
-	if (engines.length > 0 && engines.every(([, { error }]) => error !== undefined && error !== null)) {
-		return failed(`no engine answered: ${engines.map(([name, { error }]) => `${name}: ${String(error)}`).join("; ")}`);
-	}
-	return { ok: true, ...result };
+	// An empty default language is the machine's own.
+	const params = { ...args, locale: args.locale ?? options.locale, visible: args.visible ?? options.visible };
+	return (await runSearch(params, { cwd: dir, signal: context.abortSignal })) as JsonObject;
 }
 
 function toolsOf(things: readonly Held[], dirOf: () => string): HarnessTool[] {
@@ -179,20 +134,17 @@ function toolsOf(things: readonly Held[], dirOf: () => string): HarnessTool[] {
 		.map((tool) =>
 			defineTool({
 				name: agentTool(SearchKind.name, tool),
-				description:
-					"Search the live web with Perplexity, Google AI, ChatGPT, Gemini (and opt-in Semantic Scholar). " +
-					'engine="all" fans out and fetches top sources; synthesize adds a synthesis pass; depth="research" runs iterative cited research. ' +
-					"Returns typed JSON. Requires Chrome on this machine.",
-				parameters: SearchParams,
-				structuredOutputSchema: { type: "object", additionalProperties: true },
-				subject: (args: SearchArgs, outcome) => {
+				description: `${TOOL_DESCRIPTION} Requires Chrome on this machine.`,
+				parameters: Params,
+				structuredOutputSchema: OUTPUT_SCHEMA,
+				subject: (args: SearchParams, outcome) => {
 					const details = outcome?.details as JsonObject | undefined;
 					return {
 						about: firstOf(args.query),
 						...(typeof details?.count === "number" ? { count: details.count } : {}),
 					};
 				},
-				execute: async (args: SearchArgs, _api, context) => {
+				execute: async (args: SearchParams, _api, context) => {
 					await until(nearest.ref.state, (now) => now.kind !== "loading", context).catch(() =>
 						context.abortSignal?.throwIfAborted(),
 					);

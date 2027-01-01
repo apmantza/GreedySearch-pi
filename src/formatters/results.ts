@@ -3,6 +3,7 @@
  * Extracted from index.ts
  */
 
+import type { SearchResult } from "../search-bin.mjs";
 import { formatEngineName } from "../utils/helpers.js";
 import { renderSynthesis } from "./synthesis.js";
 
@@ -33,7 +34,7 @@ function _truncateLongLines(text: string): string {
  */
 export function formatResults(
 	engine: string,
-	data: Record<string, unknown>,
+	data: SearchResult,
 ): string {
 	const lines: string[] = [];
 
@@ -48,7 +49,7 @@ export function formatResults(
  * Format multi-engine results with synthesis
  */
 function formatAllEnginesResult(
-	data: Record<string, unknown>,
+	data: SearchResult,
 	lines: string[],
 ): string {
 	const synthesis = data._synthesis as Record<string, unknown> | undefined;
@@ -75,6 +76,11 @@ function formatAllEnginesResult(
 		lines.push("");
 	}
 
+	if (!data.ok) {
+		lines.push(`Search failed: ${data.error?.message}`);
+		return lines.join("\n").trim();
+	}
+
 	// If we have a synthesis answer, render it
 	if (synthesis?.answer) {
 		if (research?.mode === "iterative") renderResearchHeader(lines, research);
@@ -92,7 +98,7 @@ function formatAllEnginesResult(
 
 	// Fallback: render individual engine results
 	for (const [eng, result] of Object.entries(data)) {
-		if (eng.startsWith("_")) continue;
+		if (eng === "ok" || eng.startsWith("_")) continue;
 		lines.push(`\n## ${formatEngineName(eng)}`);
 		formatEngineResult(result as Record<string, unknown>, lines, 3);
 	}
@@ -130,7 +136,7 @@ function renderResearchHeader(
  * Format single engine result
  */
 function formatSingleEngineResult(
-	data: Record<string, unknown>,
+	data: SearchResult,
 	lines: string[],
 ): string {
 	const needsHuman = data._needsHumanVerification as
@@ -150,7 +156,8 @@ function formatSingleEngineResult(
 		lines.push(`Engines: ${engines}`);
 		lines.push("");
 	}
-	formatEngineResult(data, lines, 5);
+	if (data.ok) formatEngineResult(data, lines, 5);
+	else lines.push(`Search failed: ${data.error?.message}`);
 	return lines.join("\n").trim();
 }
 
