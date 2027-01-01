@@ -118,8 +118,6 @@ export function registerGreedySearchTool(pi: ExtensionAPI, baseDir: string) {
 			} else if (synthesize) flags.push("--synthesize");
 			if (typeof params.locale === "string" && params.locale)
 				flags.push("--locale", params.locale);
-			if (typeof params.locale === "string" && params.locale)
-				flags.push("--locale", params.locale);
 
 			const onProgress = makeProgressTracker(
 				effectiveEngine === "all" ? ALL_ENGINES : [effectiveEngine],

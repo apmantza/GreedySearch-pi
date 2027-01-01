@@ -194,6 +194,24 @@ if (["", "all", "unit", "quick", "smoke", "synth"].includes(mode)) {
 		if (p.flag?.startsWith("--")) passMsg(`contract: cli-only ${name} flag well-formed`);
 		else failMsg(`contract: cli-only ${name} has malformed flag ${JSON.stringify(p.flag)}`);
 	}
+	// The pi handler translates tool params into search.mjs flags by hand.
+	// Each flag must be pushed at most once; a duplicated push is invisible to
+	// the CLI (last-wins) but signals drift between the handler and the
+	// contract. Recurrence: the 2026-12 sweep found `--locale` pushed twice
+	// (one copy per edit round) and nothing failed.
+	{
+		const handlerSrc = readFileSync(
+			join(__dir, "src/tools/greedy-search-handler.ts"),
+			"utf8",
+		);
+		const pushed = [...handlerSrc.matchAll(/flags\.push\(\s*"(--[a-z-]+)"/g)].map(
+			(m) => m[1],
+		);
+		const seen = new Set();
+		const dups = pushed.filter((f) => (seen.has(f) ? true : (seen.add(f), false)));
+		if (dups.length === 0) passMsg("contract: each handler flag pushed once");
+		else failMsg(`handler pushes duplicate flag(s): ${[...new Set(dups)].join(", ")}`);
+	}
 
 	subsection("Headless → visible auto-retry detection");
 	// The auto-retry in bin/search.mjs uses this shared helper to decide
