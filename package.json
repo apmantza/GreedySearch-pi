@@ -4,7 +4,8 @@
 	"description": "Headless multi-engine AI search (Perplexity, Google AI, ChatGPT, Gemini) via browser automation. NO API KEYS needed. Grounded all-engine search fetches sources by default, with optional configurable synthesis and deep research.",
 	"type": "module",
 	"keywords": [
-		"pi-package"
+		"pi-package",
+		"pi-roam-plugin"
 	],
 	"repository": {
 		"type": "git",
@@ -35,7 +36,9 @@
 		"changelog:check": "node scripts/changelog-release.mjs --check",
 		"changelog:release": "node scripts/changelog-release.mjs",
 		"changelog:extract": "node scripts/changelog-extract.mjs",
-		"release:backfill-notes": "node scripts/backfill-github-releases.mjs"
+		"release:backfill-notes": "node scripts/backfill-github-releases.mjs",
+		"test:pi-roam": "node scripts/test-pi-roam-plugin.mjs",
+		"test:pi-roam:manifest": "node --test tests/pi-roam-plugin.test.mjs"
 	},
 	"engines": {
 		"node": ">=20.11.0"
@@ -47,6 +50,8 @@
 		"src/",
 		"extractors/",
 		"scripts/",
+		"roam/",
+		"!roam/test/",
 		"CHANGELOG.md",
 		"README.md",
 		"docs/"
@@ -65,14 +70,30 @@
 	},
 	"peerDependencies": {
 		"@earendil-works/pi-coding-agent": "^0.79.0",
-		"@sinclair/typebox": "*"
+		"@sinclair/typebox": "*",
+		"@earendil-works/pi-roam": "^1.12.0"
 	},
 	"peerDependenciesMeta": {
 		"@earendil-works/pi-coding-agent": {
+			"optional": true
+		},
+		"@earendil-works/pi-roam": {
 			"optional": true
 		}
 	},
 	"devDependencies": {
 		"@types/node": "^26.2.0"
+	},
+	"exports": {
+		"./roam/contract.ts": "./roam/contract.ts",
+		"./search-bin": "./src/search-bin.mjs"
+	},
+	"chord": {
+		"plugins": [
+			"roam"
+		],
+		"external": [
+			"@apmantza/greedysearch-pi"
+		]
 	}
 }

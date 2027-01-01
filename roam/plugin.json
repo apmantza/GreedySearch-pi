@@ -1,0 +1,9 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "greedysearch",
+	"version": "2.1.6",
+	"title": "Greedy Search",
+	"description": "Multi-engine AI web search and research with a dedicated local Chrome. No API keys.",
+	"icon": "search",
+	"default": "on"
+}

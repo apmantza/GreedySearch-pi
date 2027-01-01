@@ -4,6 +4,8 @@
 
 ### Added
 
+- **A native Pi Roam plugin** (`roam/`, `src/search-bin.mjs`, `scripts/test-pi-roam-plugin.mjs`) — this package is now also a Pi Roam plugin: agents get `greedysearch__tools__search` in code mode, each workspace has its own switch, default locale and visible/headless setting, and calls show as cards in the transcript. Needs Pi Roam 1.12 or newer; see `roam/README.md`. `npm run test:pi-roam` checks the packed plugin in a real Pi Roam (Node 26.15.1+). The package now has an `exports` map, so deep imports by package name other than `./roam/contract.ts` and `./search-bin` no longer resolve.
+
 ### Changed
 
 - **Tool surface trimmed to the params an agent actually uses** (`src/tool-contract.mjs`, `src/tools/greedy-search-handler.ts`, `bin/mcp.mjs`, `bin/search.mjs`, tests, docs) — after a live sweep of every parameter on all three surfaces, four of the ten agent-facing params were dropped. `breadth`, `iterations`, and `maxSources` collapse into one optional `researchScale` preset (`quick` = 1×1/3 sources, `standard` = 3×2/8, `deep` = 5×3/12); omitting it keeps the scale-aware classifier in charge (explicit low values had produced weaker floor-unmet runs). `fullAnswer` is removed from the tool surface: the tool path now always requests `--full` (the ~300-char preview silently truncated what an agent reasons over and its default flipped by engine). The CLI keeps every legacy knob (`--breadth`/`--iterations`/`--max-sources`/`--full`) as CLI-only flags; an explicit axis flag overrides the `--research-scale` preset. Enum params now render their allowed values into both the pi tool schema and the MCP JSON Schema.

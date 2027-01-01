@@ -13,6 +13,7 @@ results/
 !test.mjs
 !src/**/*.mjs
 !test/**/*.mjs
+!tests/*.mjs
 !scripts/*.mjs
 !scripts/lib/*.mjs
 
