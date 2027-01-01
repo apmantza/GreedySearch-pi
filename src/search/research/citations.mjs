@@ -1,5 +1,7 @@
 // src/search/research/citations.mjs — Whether the report's citations are real and their links work.
 
+import { log, progress } from "./text.mjs";
+
 /**
  * Audit citations in the final answer against known sources.
  * Extracts source IDs (e.g. "S1", "S2") from the answer text and verifies
@@ -217,7 +219,7 @@ export async function runCitationUrlCheck(
 	combinedSources,
 	citationAudit = null,
 ) {
-	process.stderr.write("PROGRESS:research:check-urls\n");
+	progress("check-urls");
 	try {
 		const citedIds = new Set(citationAudit?.cited || []);
 		const sourcesToCheck = citedIds.size
@@ -228,15 +230,11 @@ export async function runCitationUrlCheck(
 			concurrency: 4,
 		});
 		if (!citationUrls.ok) {
-			process.stderr.write(
-				`[greedysearch] ${citationUrls.dead.length} dead citation URL(s) detected\n`,
-			);
+			log(`${citationUrls.dead.length} dead citation URL(s) detected`);
 		}
 		return citationUrls;
 	} catch (error) {
-		process.stderr.write(
-			`[greedysearch] URL reachability check failed: ${error.message}\n`,
-		);
+		log(`URL reachability check failed: ${error.message}`);
 		return null;
 	}
 }

@@ -1,7 +1,17 @@
-// src/search/research/text.mjs — What the research steps share for working on text.
+// src/search/research/text.mjs — What the research steps share: log lines, and working on text.
 
 import { trimText } from "../sources.mjs";
 import { parseStructuredJson } from "../synthesis.mjs";
+
+/** Say something on stderr; Pi and the terminal show these lines. */
+export function log(message) {
+	process.stderr.write(`[greedysearch] ${message}\n`);
+}
+
+/** Tell the caller which step a research run has reached. */
+export function progress(step) {
+	process.stderr.write(`PROGRESS:research:${step}\n`);
+}
 
 export function uniqueStrings(items, limit = Infinity) {
 	const seen = new Set();
