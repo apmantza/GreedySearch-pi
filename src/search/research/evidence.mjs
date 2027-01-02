@@ -252,7 +252,9 @@ function buildEvidenceAndLearningPrompt(
 				],
 				newQuestions: ["new sub-question discovered from the evidence"],
 				followUpQueries: ["specific next search query"],
-				gaps: ["important uncertainty or missing evidence"],
+				gaps: [
+					"important uncertainty or missing evidence, clear to someone who has not seen the question",
+				],
 			}),
 		].join("\n");
 	};

@@ -1,7 +1,6 @@
 // src/search/research/queries.mjs — Which queries a round asks: its options, duplicates, and what to ask next.
 
 import { askForJson } from "../model-json.mjs";
-import { trimText } from "../sources.mjs";
 import { runGeminiPrompt } from "../synthesis-runner.mjs";
 import {
 	jaccardSimilarity,
@@ -36,82 +35,20 @@ function clampInt(value, min, max, fallback) {
 	return Math.min(max, Math.max(min, n));
 }
 
-export function normalizeResearchQueries(
-	plan,
-	originalQuery,
-	breadth,
-	{ expand = true, includeOriginal = true, exclude = [] } = {},
-) {
-	const rawQueries = Array.isArray(plan?.queries) ? plan.queries : [];
-	const queries = [];
-	const excluded = new Set(
-		[...exclude].map((item) => sanitizeResearchQuery(item).toLowerCase()),
-	);
-	for (const item of rawQueries) {
-		const query = typeof item === "string" ? item : item?.query;
-		const researchGoal = typeof item === "string" ? "" : item?.researchGoal || "";
-		addResearchQuery(queries, query, researchGoal, { exclude: excluded });
-	}
-
-	if (includeOriginal) {
-		addResearchQuery(queries, originalQuery, "Original user query", {
-			prepend: true,
-			exclude: excluded,
-		});
-	}
-
-	if (expand) {
-		const expansionQueries = [
-			{
-				query: `${originalQuery} official docs GitHub`,
-				researchGoal:
-					"Find primary project docs, repository details, and maintainer claims.",
-			},
-			{
-				query: `${originalQuery} benchmarks limitations compatibility`,
-				researchGoal:
-					"Validate performance claims and uncover unsupported APIs or caveats.",
-			},
-			{
-				query: `${originalQuery} alternatives comparison production use cases`,
-				researchGoal:
-					"Compare against conventional headless browsers and identify when to choose it.",
-			},
-			{
-				query: `${originalQuery} anti bot detection Cloudflare screenshots visual rendering`,
-				researchGoal:
-					"Check automation risks, rendering gaps, screenshots, and bot-detection behavior.",
-			},
-		];
-		for (const item of expansionQueries) {
-			if (queries.length >= breadth) break;
-			addResearchQuery(queries, item.query, item.researchGoal, {
-				exclude: excluded,
-			});
-		}
-	}
-
-	return queries.slice(0, breadth);
-}
-
-function addResearchQuery(
-	queries,
-	query,
-	researchGoal = "",
-	{ prepend = false, exclude = new Set() } = {},
-) {
-	if (!query || typeof query !== "string") return;
-	const clean = sanitizeResearchQuery(query);
-	if (
-		!clean ||
-		exclude.has(clean.toLowerCase()) ||
-		queries.some((q) => q.query.toLowerCase() === clean.toLowerCase())
-	) {
-		return;
-	}
-	const item = { query: clean, researchGoal: trimText(researchGoal, 320) };
-	if (prepend) queries.unshift(item);
-	else queries.push(item);
+/** What to search for when Gemini has no plan. Any topic: they say nothing that only fits software, or medicine. */
+export function fallbackActions(query, { withOriginal }) {
+	const actions = [
+		[`${query} evidence and primary sources`, "Find the sources that others rely on."],
+		[`${query} limitations, risks and criticism`, "Find what speaks against it."],
+		[`${query} compared with the alternatives`, "See it among its alternatives."],
+		[`${query} latest developments`, "Find what has changed recently."],
+	];
+	if (withOriginal) actions.unshift([query, "Original user query"]);
+	return actions.map(([text, researchGoal]) => ({
+		type: "search",
+		query: sanitizeResearchQuery(text),
+		researchGoal,
+	}));
 }
 
 /**
@@ -157,15 +94,14 @@ function buildQualityEvaluationPrompt(
 	allGaps,
 ) {
 	const roundSummaries = rounds.map((round) => ({
-		queries: round.queries?.map((q) => q.query || "") || [],
+		queries: round.actions.map((action) => action.query || action.url),
 		learnings: round.learnings || [],
 		gaps: round.gaps || [],
 	}));
 
 	return [
 		"You are evaluating the quality of an iterative research run.",
-		"Assess coverage across: official sources, limitations/risks, benchmarks/performance, production usage, and counter-evidence.",
-		"Score each dimension 0-10. Overall score 0-10.",
+		"Score 0-10 how well it answers the question: primary sources, evidence, limitations and risks, practice, and counter-evidence, each as far as it matters for this question.",
 		"Identify remaining knowledge gaps.",
 		"Propose targeted next actions (search queries or direct URL fetches) that would most improve the research.",
 		"Decide whether to continue or stop.",
@@ -178,75 +114,26 @@ function buildQualityEvaluationPrompt(
 		"",
 		askForJson({
 			score: 7.5,
-			coverage: {
-				officialSources: 8,
-				limitations: 5,
-				benchmarks: 7,
-				productionUseCases: 6,
-				counterEvidence: 4,
-			},
-			knowledgeGaps: ["specific gap or missing evidence"],
+			knowledgeGaps: [
+				"specific gap or missing evidence, clear to someone who has not seen the question",
+			],
 			shouldContinue: true,
 			terminationReason: "quality_threshold",
 			nextActions: [
 				{ type: "search", query: "targeted search query" },
-				{ type: "fetchUrl", url: "https://example.com/primary-doc" },
+				{ type: "fetchUrl", url: "https://example.com/primary-source" },
 			],
 		}),
 	].join("\n");
 }
 
-/**
- * Generate fallback queries based on identified gaps when the planner produces insufficient novel actions.
- */
-export function buildFallbackQueriesFromGaps(
-	gaps,
-	originalQuery,
-	usedQueries,
-	nextBreadth,
-	roundIndex,
-) {
-	const fallbacks = [];
-	const angles = [
-		{
-			template: (gap) => `${gap} official documentation`,
-			label: "official docs",
-		},
-		{
-			template: (gap) => `${gap} GitHub issues discussions`,
-			label: "community signals",
-		},
-		{
-			template: (gap) => `${gap} benchmarks performance comparison`,
-			label: "benchmarks",
-		},
-		{
-			template: (gap) => `${gap} limitations risks caveats`,
-			label: "limitations",
-		},
-		{
-			template: (gap) => `${gap} production deployment experience`,
-			label: "production usage",
-		},
-		{
-			template: (gap) => `${originalQuery} ${gap} counter evidence`,
-			label: "counter-evidence",
-		},
-	];
-
-	for (let i = 0; i < gaps.length && fallbacks.length < nextBreadth; i++) {
-		const gap = gaps[i];
-		const angle = angles[i % angles.length];
-		const candidate = angle.template(gap);
-		if (!isDuplicateQuery(candidate, usedQueries, { roundIndex })) {
-			fallbacks.push({
-				query: candidate,
-				researchGoal: `Gap-driven: ${gap} (${angle.label})`,
-			});
-		}
-	}
-
-	return fallbacks;
+/** Searches for the gaps that no earlier query was about. */
+export function gapActions(gaps, usedQueries, breadth) {
+	return gaps
+		.map((gap) => sanitizeResearchQuery(gap))
+		.filter((query) => query && !isDuplicateQuery(query, usedQueries))
+		.slice(0, breadth)
+		.map((query) => ({ type: "search", query, researchGoal: "Open gap" }));
 }
 
 export async function evaluateResearchQuality(
@@ -291,7 +178,6 @@ export async function evaluateResearchQuality(
 
 		return {
 			score,
-			coverage: evaluation.coverage || {},
 			knowledgeGaps: gaps,
 			shouldContinue,
 			nextActions,
@@ -304,7 +190,6 @@ export async function evaluateResearchQuality(
 		return {
 			score:
 				qualityHistory.length > 0 ? qualityHistory[qualityHistory.length - 1] : 5,
-			coverage: {},
 			knowledgeGaps: [],
 			shouldContinue: true,
 			nextActions: [],

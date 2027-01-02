@@ -46,6 +46,10 @@
 
 ### Fixed
 
+- **Research fits any question, not only software** (`src/search/research/queries.mjs`) — when Gemini gave no plan, research searched for your question with "GitHub", "benchmarks" or "anti bot detection Cloudflare screenshots" added. Every question was also judged by its benchmarks and production use, and the judge was never told what had been searched for.
+
+- **Research does no empty rounds** (`src/search/research.mjs`) — a round whose searches had all been done before ran all the same, for a minute or two, and counted. It now gets a plan of its own, and when nothing new is left to ask, the run goes on to its report.
+
 - **A search no longer ends other programs** (`src/search/launcher.mjs`, `src/search/chrome.mjs`) — when another program used port 9222, for example your own browser with debugging on, every search killed it. Now the search says which program has the port and leaves it alone.
 
 - **`GREEDY_SEARCH_IDLE_TIMEOUT_MINUTES=0` means never** (`src/search/chrome.mjs`) — it was read as the default, 5 minutes. The same goes for `GREEDY_SEARCH_VISIBLE_IDLE_TIMEOUT_MINUTES`.

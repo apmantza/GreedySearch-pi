@@ -54,10 +54,10 @@ export function buildResearchActionPrompt(
 			: "";
 
 	return [
-		"You are planning web research actions for a multi-engine search agent.",
+		"You are planning web research actions for an agent that answers any kind of question.",
 		"You can plan two types of actions:",
-		'  - "search": run a multi-engine SERP search query',
-		'  - "fetchUrl": directly fetch a specific URL (docs page, GitHub repo, specification, etc.)',
+		'  - "search": ask several AI search engines a question or query',
+		'  - "fetchUrl": directly fetch a specific URL (study, official page, documentation, repository, etc.)',
 		'Prefer "fetchUrl" when a specific primary source URL is known or obvious.',
 		'Use "search" for broad discovery or when specific URLs are unknown.',
 		`Return at most ${breadth} actions.`,
@@ -79,7 +79,7 @@ export function buildResearchActionPrompt(
 				},
 				{
 					type: "fetchUrl",
-					url: "https://example.com/docs/relevant-page",
+					url: "https://example.com/relevant-page",
 					researchGoal: "extract specific information from this page",
 				},
 			],
@@ -313,19 +313,6 @@ export function parseActionPlan(rawJson, breadth) {
 	}
 
 	return actions;
-}
-
-/**
- * Backward-compatible: convert old query-only plan to action list.
- */
-export function queriesToActions(queries) {
-	return (queries || [])
-		.map((q) => ({
-			type: "search",
-			query: typeof q === "string" ? q : q.query,
-			researchGoal: typeof q === "string" ? "" : q.researchGoal || "",
-		}))
-		.filter((a) => a.query);
 }
 
 /**

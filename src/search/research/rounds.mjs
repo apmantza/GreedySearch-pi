@@ -11,7 +11,6 @@ import {
 	normalizeGitHubFetchActions,
 	parseActionPlan,
 	pickAcademicFetchTargets,
-	queriesToActions,
 	summarizeEngineAnswers,
 	validateAction,
 } from "./actions.mjs";
@@ -22,17 +21,17 @@ import {
 	extractEvidenceAndLearnings,
 } from "./evidence.mjs";
 import {
-	buildFallbackQueriesFromGaps,
 	evaluateResearchQuality,
+	fallbackActions,
+	gapActions,
 	isDuplicateQuery,
-	normalizeResearchQueries,
 } from "./queries.mjs";
 import { computeResearchFloor, updateQuestionLedger } from "./questions.mjs";
 import { log, progress, sanitizeResearchQuery, uniqueStrings } from "./text.mjs";
 
 /** Ask Gemini what to search and fetch this round. */
 export async function planActions(state, round) {
-	const { query, usedQueries, usedUrls } = state;
+	const { query, usedUrls } = state;
 	const isFirst = round.index === 0;
 	try {
 		const rawPlan = await runGeminiPrompt(
@@ -46,6 +45,7 @@ export async function planActions(state, round) {
 			{ timeoutMs: 120000 },
 		);
 		const actions = parseActionPlan(rawPlan, round.breadth);
+		if (!actions.length) throw new Error("the plan had no usable action");
 		if (isFirst) {
 			actions.unshift({
 				type: "search",
@@ -57,12 +57,7 @@ export async function planActions(state, round) {
 		return await normalizeGitHubFetchActions(actions, usedUrls);
 	} catch (error) {
 		log(`Action planning failed, using fallback queries: ${error.message}`);
-		return queriesToActions(
-			normalizeResearchQueries(null, query, round.breadth, {
-				includeOriginal: isFirst,
-				exclude: usedQueries,
-			}),
-		);
+		return fallbackActions(query, { withOriginal: isFirst });
 	}
 }
 
@@ -363,17 +358,10 @@ export function nextActions(state, round, followUpQueries, suggested) {
 		actions = [...actions, ...valid].slice(0, breadth);
 	}
 	if (actions.length < breadth && state.gaps.length > 0) {
-		const fallbacks = buildFallbackQueriesFromGaps(
-			state.gaps,
-			query,
-			state.usedQueries,
-			breadth - actions.length,
-			round.index + 1,
-		);
-		if (fallbacks.length > 0) {
-			log(`Generated ${fallbacks.length} gap-driven fallback actions.`);
-		}
-		actions = [...actions, ...queriesToActions(fallbacks)].slice(0, breadth);
+		actions = [
+			...actions,
+			...gapActions(state.gaps, state.usedQueries, breadth - actions.length),
+		];
 	}
 	return actions.length >= breadth ? actions : null;
 }
