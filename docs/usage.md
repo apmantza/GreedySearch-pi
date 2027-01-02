@@ -1,67 +1,47 @@
-# Usage Guide
+# Usage
 
-GreedySearch registers one Pi tool: `greedysearch`.
-
-## Common Calls
+One tool, `greedysearch`, for a second opinion or for cited research.
 
 ```js
 greedysearch({ query: "Prisma or Drizzle for a small team on Postgres?" });
 greedysearch({ query: "Is WAL mode safe on a network drive?", synthesize: false });
 greedysearch({ query: "Prisma vs Drizzle", engine: "perplexity" });
-greedysearch({ query: "What is Redis?", depth: "research", researchScale: "quick" });
+greedysearch({ query: "State of WebGPU in browsers", depth: "research" });
 ```
+
+## When to use it
+
+- **Yes:** a decision, a comparison, checking a claim or a plan.
+- **No:** finding a page, or a simple fact. It is slow for that, and not web search.
+
+Put everything needed to answer into `query`: the engines see nothing else, neither
+your files nor the conversation. Agreement is no proof, as they may have read the
+same pages; look at the sources.
 
 ## Parameters
 
-### Common
+| Parameter | Default | |
+| --- | --- | --- |
+| `query` | | The question. Required. |
+| `engine` | `"all"` | Who to ask: `all`, or one of the engines below |
+| `synthesize` | `true` | With `all`: combine the answers. `false` gives the separate ones, sooner. |
+| `depth` | | `"research"` for [a cited report](research.md) |
+| `researchScale` | chosen per question | With research: `quick`, `standard` or `deep` |
+| `locale` | `en` | Language of the results, such as `de` |
+| `visible` | `false` | Show Chrome, to sign in or solve a challenge |
 
-- `query` — required search/research question.
-- `locale` — results language (e.g. `en`, `de`, `fr`).
-- `visible` — use visible Chrome for this run (headless is the default;
-  visible also helps when an engine needs a login/captcha solved
-  interactively).
+About a minute with `all`, less with one engine, several minutes with research.
 
-### Normal Search
+## Engines
 
-- `engine` — `all` by default. Supported individual engines:
-  `perplexity`, `google`, `chatgpt`, `gemini`, and `semantic-scholar`.
-  `semantic-scholar` is an academic-paper search (use research queries,
-  not trivia). When Perplexity or ChatGPT refuses signed-out questions
-  (by network, or after too many free answers), that engine returns a clear
-  "requires sign-in" error: sign in once via `/greedy-visible` (or
-  `node bin/visible.mjs`) — the shared Chrome profile keeps the session
-  for later headless runs. `engine: "all"` treats the wall as a
-  non-fatal per-engine error and answers from the remaining engines.
-- `synthesize` — on by default for `engine: "all"`: the synthesizer configured in
-  `~/.pi/greedyconfig` (`synthesizer` key) combines the answers and fetched
-  sources, and says where the engines agree and differ. `false` returns the
-  separate answers, sooner. On the CLI it stays off without `--synthesize`.
-- `depth` — set to `"research"` to run the iterative research workflow.
-  The legacy `fast` / `standard` / `deep` aliases were removed in 2.2.0.
+| `engine` | |
+| --- | --- |
+| `perplexity`, `google`, `chatgpt`, `gemini` | The council, which `all` asks |
+| `semantic-scholar` | No AI: it finds academic papers. Ask for a topic, not a question. |
 
-The tool path always returns the full answer (the ~300-char preview is a
-CLI-only convenience: `--full`, `--synthesize` and research turn it off).
+When an engine fails or wants a sign-in, the others still answer.
 
-### Research
-
-- `depth: "research"` — run the iterative research workflow.
-- `researchScale` — optional effort preset: `quick` (1 direction × 1 round,
-  ≤3 sources), `standard` (3×2, 8 sources), or `deep` (5×3, 12 sources).
-  Omit it and the scale-aware classifier picks the effort per query.
-
-## Search Modes
-
-- **Individual engine** — calls one engine and returns its answer/sources.
-- **Grounded all-engine search** — fans out to configured engines, ranks
-  sources, fetches top source content, and returns confidence metadata.
-- **All + synthesis** — adds a synthesis pass over engine answers and fetched
-  source evidence.
-- **Research** — runs planning, searches, source fetching, learning extraction,
-  citation audit, and bundle writing.
-
-## Configuration
-
-Configure all-engine fan-out and synthesis in `~/.pi/greedyconfig`:
+To change who is asked, edit `~/.pi/greedyconfig`:
 
 ```json
 {
@@ -70,28 +50,35 @@ Configure all-engine fan-out and synthesis in `~/.pi/greedyconfig`:
 }
 ```
 
-`semantic-scholar` is an opt-in research engine. It remains
-available as an individual engine and can be added to `engines` when you want it
-in normal `engine: "all"` fan-out.
-
-Deep research child searches reuse the configured `engines` list and pass query
-text through stdin to avoid leaking prompts in process arguments.
+`synthesizer` combines the answers, and is `gemini` or `chatgpt`. Research asks the
+same `engines`, but always plans and writes with Gemini.
 
 ## Results
 
-On Pi, MCP and Pi Roam a call returns readable text and the same data as typed
-fields (`structuredContent` on Pi and MCP, the tool's value on Pi Roam).
-`OUTPUT_SCHEMA` in `src/tool-contract.mjs` declares them; fields it does not name
-pass through.
+Pi, MCP and Pi Roam give readable text and the same as data (`structuredContent` in
+Pi and MCP, the tool's value in Pi Roam).
 
-- `ok` — whether there is an answer (with research, a report). If not, `error` has `code`, `message` and
-  `retryable`, and the result is marked as an error.
-- `answer`, `sources` — with one engine.
-- `perplexity`, `google`, `chatgpt`, `gemini`, … — with `engine: "all"`, each
-  with its own `answer` and `sources`, or `error` as a text.
-- `_sources` — all engines' sources merged, best first, with ids such as `S1`.
-- `_synthesis` — the combined, cited answer, with `agreement` and `differences`.
-- `_fetchedSources` — the sources' full text, in files at `contentPath`.
+| Field | |
+| --- | --- |
+| `ok` | Whether there is an answer, or with research a report. If not, see `error`. |
+| `error` | `code`, `message`, and `retryable` |
+| `answer`, `sources` | With one engine |
+| `perplexity`, `google`, … | With `all`: each engine's `answer` and `sources`, or its `error` as text |
+| `_synthesis` | The combined `answer`, citing `[S1]`, with `agreement` and `differences` |
+| `_sources` | All sources merged, best first, with the ids that `_synthesis` cites |
+| `_fetchedSources` | The sources' full text, each in the file at `contentPath` |
+| `_research` | With research: open `gaps`, and the report's files in `bundle` |
+| `_needsHumanVerification` | A person must solve a challenge in the open Chrome window |
 
-Pi Roam refuses a result that breaks the schema, so declare only what always
-holds, and clean what a model writes before it gets there (`reportFields()`).
+Check `ok` first, then read `_synthesis.answer` (or `answer` with one engine).
+Fields that are not listed may change. The full list is `OUTPUT_SCHEMA` in
+`src/tool-contract.mjs`.
+
+## Sources
+
+With `all`, the best sources are read and given to the synthesizer with the answers:
+web pages, PDFs, GitHub repositories and files, and Reddit threads. Social media
+pages rank below everything else. Each source has, as far as the page tells, its
+title, author, site, date and language.
+
+Addresses in private networks are refused, also when a page redirects to one.

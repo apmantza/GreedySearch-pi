@@ -2,128 +2,60 @@
   <img src="docs/banner.svg" alt="GreedySearch for Pi" width="1100">
 </p>
 
-# GreedySearch for Pi
+# GreedySearch
 
-**Ask a council of AIs.** The `greedysearch` tool puts your agent's question to
-Perplexity, Google AI, ChatGPT and Gemini, and returns one combined answer, where
-they agree or differ, and their sources. No API keys: it uses a Chrome profile of
-its own.
+**Ask a council of AIs.** Your agent's question goes to Perplexity, Google AI,
+ChatGPT and Gemini. Back comes one combined answer, where they agree or differ,
+and their sources. No API keys: it uses a Chrome of its own.
+
+Use it for decisions, comparisons, and checking a claim or a plan. **It is not web
+search**: don't use it to find a page or look up a simple fact. Agreement is no
+proof either, as the engines may have read the same pages.
 
 Sparta had its *gerousia*, a council of elders that advised while others decided.
 This is one for your agent.
 
-**This is not web search.** Use it for decisions, comparisons, and checking a claim
-or a plan. Do not use it to find a page or look up a simple fact. Agreement is not
-proof either, as the engines may have read the same pages.
-
-## What It Does
-
-- **A round of opinions** (the default, about a minute) — each engine's answer,
-  one combined answer, where they agree and differ, and the sources' full text
-- **Deep research** (`depth: "research"`, several minutes) — the council goes
-  several rounds over the gaps in its answers, then writes a cited report with its
-  citations checked
-- **One engine** (`engine: "perplexity"`) — when you want a particular one
-- Runs headless, and opens a visible Chrome when a login or a check needs you
-
 ## Install
+
+You need Chrome or Chromium, and Node.js 20.11 or newer.
 
 ```bash
 pi install npm:@apmantza/greedysearch-pi
 ```
 
-Or from git:
+It also runs in [Pi Roam, Claude Code and other MCP clients, and on the command
+line](docs/setup.md).
 
-```bash
-pi install git:github.com/apmantza/GreedySearch-pi
-```
+## Use
 
-## Quick Usage
+Ask your agent for a second opinion, and it calls the `greedysearch` tool:
 
 ```js
+// One combined answer, in about a minute
 greedysearch({ query: "Prisma or Drizzle for a small team on Postgres?" });
-greedysearch({ query: "Is WAL mode safe on a network drive?", synthesize: false });
-greedysearch({ query: "Prisma vs Drizzle", engine: "perplexity" });
-greedysearch({
-  query: "Evaluate browser automation options for AI agents",
-  depth: "research",
-  researchScale: "standard",
-});
+
+// Several rounds and a cited report, in several minutes
+greedysearch({ query: "Browser automation options for AI agents", depth: "research" });
+
+// Only one of them
+greedysearch({ query: "Is WAL mode safe on a network drive?", engine: "perplexity" });
 ```
 
-Headless is the default. Use `visible: true` only when you need to establish a
-session, solve a challenge, or inspect the browser:
-
-```js
-greedysearch({ query: "Visible setup", engine: "perplexity", visible: true });
-```
-
-## MCP server
-
-GreedySearch also ships a dependency-free MCP stdio server (`bin/mcp.mjs`)
-so Claude Code — or any MCP client — can call it directly, outside of Pi.
-It exposes two tools:
-
-- `greedysearch` — same parameters as the Pi `greedysearch` tool
-  (`query`, `engine`, `synthesize`, `depth`, `researchScale`, `locale`,
-  `visible`). Spawns `bin/search.mjs` under the hood; searches take
-  roughly 1-5 minutes.
-- `greedy_fetch` — fetch a single URL and return its extracted
-  title/byline/content (`url`, `maxChars`).
-
-### Register with Claude Code
-
-This repo includes a project-scope `.mcp.json` at the repo root, so running
-Claude Code from inside a checkout picks up the `greedysearch` server
-automatically (you'll be prompted to approve project-scoped servers on
-first use).
-
-To register it manually (e.g. from outside the repo, or in user scope):
-
-```bash
-claude mcp add greedysearch -- node /absolute/path/to/greedysearch-pi/bin/mcp.mjs
-```
-
-Or run the server directly for testing:
-
-```bash
-npm run mcp
-```
-
-### Sample `tools/call`
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 1,
-  "method": "tools/call",
-  "params": {
-    "name": "greedysearch",
-    "arguments": { "query": "React 19 changes", "engine": "perplexity" }
-  }
-}
-```
+An engine may want you to sign in. Type `/greedy-visible` in Pi, sign in there
+once, and ask again.
 
 ## Documentation
 
-- [Usage guide](docs/usage.md) — tool parameters, search modes, and config
-- [Research mode](docs/research.md) — iterative workflow and bundle layout
-- [Runtime and Chrome](docs/runtime.md) — slash commands, env vars, CDP safety
-- [Source fetching](docs/source-fetching.md) — supported source types and metadata
-- [Development](docs/development.md) — project layout, tests, and smoke checks
-- [Release workflow](docs/releases.md) — changelog scripts and GitHub releases
+| | |
+| --- | --- |
+| [Setup](docs/setup.md) | Install it in Pi, Pi Roam, an MCP client or a terminal; sign in |
+| [Usage](docs/usage.md) | Parameters, engines, results, and choosing who is asked |
+| [Research](docs/research.md) | Cited reports: how much effort, and which files you get |
+| [Settings and Chrome](docs/runtime.md) | Environment variables, commands, one search at a time |
+| [Troubleshooting](docs/troubleshooting.md) | Sign-ins, challenges, time limits, a port in use |
+| [Contributing](CONTRIBUTING.md) | Change the code; agents start at [AGENTS.md](AGENTS.md) |
 
-## Requirements
-
-- Chrome or Chromium
-- Node.js 20.11.0+
-
-## Contributing
-
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md) for the
-extractor, recovery, and release checklists.
-
-GreedySearch is released under the [MIT License](LICENSE).
+[MIT License](LICENSE)
 
 ## Contributors
 

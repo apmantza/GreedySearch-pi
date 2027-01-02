@@ -17,7 +17,7 @@ import { findBlockedEngines, isAccountWall } from "./recovery.mjs";
 
 const say = (text) => process.stderr.write(`[greedysearch] ${text}\n`);
 
-/** For bug reports (CONTRIBUTING.md). Never holds the query. */
+/** For bug reports (docs/troubleshooting.md). Never holds the query. */
 function record(phase, engines, results) {
 	try {
 		const why = engines.map((engine) => [
