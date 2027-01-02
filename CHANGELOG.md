@@ -49,6 +49,9 @@
 
 ### Fixed
 
+- **Addresses in private networks are refused everywhere** (`src/search/fetch-source.mjs`) — one that was refused over HTTP was then opened in Chrome, and a PDF could redirect to one.
+- **arXiv papers are read as PDFs** — only links that end in `.pdf` were; others were opened in Chrome, which has no text for them.
+
 - **Engines no longer fight over the tab in front** (`bin/cdp.mjs`) — Chrome draws only that one, and ChatGPT and Gemini stop writing in any other, so each kept putting its own in front and taking it from the other. Now every tab behaves as if it were in front (#74).
 
 - **ChatGPT answers 8 seconds sooner when signed out** (`extractors/chatgpt-page.mjs`) — each question first waited those 8 seconds for an input box that only signed-in pages have.

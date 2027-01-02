@@ -367,6 +367,7 @@ export async function fetchSourceHttp(url, options = {}) {
 				url,
 				finalUrl,
 				status: response.status,
+				contentType,
 				error: `Unsupported content type: ${contentType}`,
 				needsBrowser: false,
 			};
