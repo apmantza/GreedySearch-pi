@@ -69,3 +69,22 @@ export const FIND_COPY_BUTTON = `(() => {
 		b.closest('pre, code, code-block, .code-block, .code-container');
 	return buttons.filter((b) => !inCode(b)).pop() || buttons.pop() || null;
 })()`;
+
+/** Whether the copied text is the question: its button was clicked before the answer had one. */
+export function isQuestion(copied, question) {
+	const plain = (text) => text.toLowerCase().replace(/\s+/g, " ").trim();
+	return Boolean(copied) && plain(copied) === plain(question);
+}
+
+/**
+ * The copied text is what Gemini wrote. The text on the page has lost its formatting, and a block of JSON is shown there
+ * as a tree, so it is only for when the copy is empty, the question, or a small piece of the answer.
+ */
+export function bestAnswer(copied, onPage, question) {
+	const answer = copied.trim();
+	const isPiece =
+		onPage.includes(answer) && onPage.length > answer.length * 2;
+	return onPage && (!answer || isPiece || isQuestion(answer, question))
+		? onPage
+		: answer;
+}

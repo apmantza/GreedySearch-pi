@@ -23,6 +23,7 @@ import {
 	waitForStreamComplete,
 } from "./common.mjs";
 import { dismissConsent, handleVerification } from "./consent.mjs";
+import { READ_ANSWER } from "./google-page.mjs";
 import { SELECTORS } from "./selectors.mjs";
 
 const S = SELECTORS.google;
@@ -134,34 +135,7 @@ async function resolveSourceRedirects(tab, sources) {
 }
 
 async function extractAnswer(tab) {
-	const excludeFilter = S.sourceExclude
-		.map((e) => `!a.href.includes('${e}')`)
-		.join(" && ");
-	const raw = await cdp([
-		"eval",
-		tab,
-		String.raw`
-    (function() {
-      var el = document.querySelector('${S.answerContainer}');
-      if (!el) return JSON.stringify({ answer: '', sources: [] });
-      var answer = el.innerText.trim();
-      var sources = Array.from(document.querySelectorAll('${S.sourceLink}'))
-        .filter(a => (a.pathname === '/goto' && new URL(a.href).searchParams.has('url')) || (${excludeFilter}))
-        .map(a => {
-          var redirect = a.pathname === '/goto' && new URL(a.href).searchParams.has('url');
-          var card = a.closest('${S.sourceHeadingParent}') || a.parentElement?.parentElement;
-          var heading = card?.querySelector('h3, [role=heading]')?.innerText;
-          var fallback = a.innerText?.trim() || a.parentElement?.innerText?.trim() || card?.innerText?.trim() || '';
-          var title = (heading || fallback).split('\n').map(s => s.trim()).find(Boolean) || '';
-          return { url: a.href.split('#')[0], title: title.slice(0, 100), needsRedirect: redirect };
-        })
-        .filter(s => s.url && s.url.length > 10)
-        .filter((v, i, arr) => arr.findIndex(x => x.url === v.url) === i)
-        .slice(0, 10);
-      return JSON.stringify({ answer, sources });
-    })()
-  `,
-	]);
+	const raw = await cdp(["eval", tab, READ_ANSWER]);
 	let parsed;
 	try {
 		parsed = JSON.parse(raw);

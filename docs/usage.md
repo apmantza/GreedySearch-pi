@@ -40,7 +40,7 @@ greedysearch({ query: "What is Redis?", depth: "research", researchScale: "quick
   The legacy `fast` / `standard` / `deep` aliases were removed in 2.2.0.
 
 The tool path always returns the full answer (the ~300-char preview is a
-CLI-only convenience: `--full`).
+CLI-only convenience: `--full`, `--synthesize` and research turn it off).
 
 ### Research
 

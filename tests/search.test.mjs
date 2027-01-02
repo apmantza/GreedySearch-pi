@@ -218,6 +218,13 @@ for (const engine of ["perplexity", "all"]) {
 		});
 }
 
+// Recurrence: the engines' answers were cut to previews of 300 characters, and only those were combined.
+for (const [flags, previews] of [["", 4], ["--full", 0], ["--synthesize", 0]])
+	test(`all ${flags}: ${previews ? "gives previews" : "asks for whole answers"}`, () => {
+		const asked = search(["all", "what is Redis", ...flags.split(" ").filter(Boolean)]).did("ask").slice(0, 4);
+		assert.equal(asked.filter(([, , args]) => args.includes("--short")).length, previews);
+	});
+
 test("--fast shortens the time of all engines, but not of one asked alone", () => {
 	assert.match(JSON.parse(search(["all", "what is Redis", "--fast", "--inline"]).stdout).gemini.error, /timed out/);
 	assert.equal(JSON.parse(search(["gemini", "what is Redis", "--fast", "--inline"]).stdout).answer, "gemini says hi");

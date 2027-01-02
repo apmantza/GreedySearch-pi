@@ -38,7 +38,9 @@ receive unused IDs. Fetched pages are deduplicated by URL rather than registry
 ID. The citation audit checks exactly the IDs present in the answer; it does
 not synthesize `F#` aliases for `S#` citations.
 
-Gemini's structured responses are parsed as strict JSON first, then with
+Gemini is asked for its structured responses in a code block
+(`src/search/model-json.mjs`): elsewhere it treats them as Markdown, and the
+backslash before a quote is lost. They are parsed as strict JSON first, then with
 `jsonrepair` when model output contains defects such as raw newlines or
 unescaped nested quotes. A nonempty response that still cannot produce a JSON
 object raises a parse error into the existing learning/final-report error path;

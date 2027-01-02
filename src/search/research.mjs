@@ -42,7 +42,6 @@ export async function runResearchMode({
 	iterations,
 	maxSources,
 	locale = null,
-	short = false,
 	qualityThreshold = 8.5,
 	writeBundle = process.env.GREEDY_RESEARCH_BUNDLE !== "0",
 	researchOutDir = null,
@@ -73,7 +72,6 @@ export async function runResearchMode({
 	const state = createState({
 		query,
 		locale,
-		short,
 		options,
 		qualityThreshold,
 	});
@@ -106,7 +104,7 @@ async function classify(query) {
 }
 
 /** What a run knows so far. The steps in ./research/rounds.mjs add to it. */
-function createState({ query, locale, short, options, qualityThreshold }) {
+function createState({ query, locale, options, qualityThreshold }) {
 	const tracker = createProgressTracker({
 		totalActions: options.iterations * options.breadth,
 		totalRounds: options.iterations,
@@ -117,7 +115,6 @@ function createState({ query, locale, short, options, qualityThreshold }) {
 	return {
 		query,
 		locale,
-		short,
 		options,
 		qualityThreshold,
 		tracker,

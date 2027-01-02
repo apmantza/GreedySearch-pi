@@ -1,5 +1,6 @@
 // src/search/research/queries.mjs — Which queries a round asks: its options, duplicates, and what to ask next.
 
+import { askForJson } from "../model-json.mjs";
 import { trimText } from "../sources.mjs";
 import { runGeminiPrompt } from "../synthesis-runner.mjs";
 import {
@@ -175,30 +176,23 @@ function buildQualityEvaluationPrompt(
 		`Accumulated learnings: ${JSON.stringify(allLearnings.slice(0, 12), null, 2)}`,
 		`Known gaps: ${JSON.stringify(allGaps.slice(0, 8), null, 2)}`,
 		"",
-		"Respond ONLY with JSON wrapped in BEGIN_JSON / END_JSON markers:",
-		"BEGIN_JSON",
-		JSON.stringify(
-			{
-				score: 7.5,
-				coverage: {
-					officialSources: 8,
-					limitations: 5,
-					benchmarks: 7,
-					productionUseCases: 6,
-					counterEvidence: 4,
-				},
-				knowledgeGaps: ["specific gap or missing evidence"],
-				shouldContinue: true,
-				terminationReason: "quality_threshold",
-				nextActions: [
-					{ type: "search", query: "targeted search query" },
-					{ type: "fetchUrl", url: "https://example.com/primary-doc" },
-				],
+		askForJson({
+			score: 7.5,
+			coverage: {
+				officialSources: 8,
+				limitations: 5,
+				benchmarks: 7,
+				productionUseCases: 6,
+				counterEvidence: 4,
 			},
-			null,
-			2,
-		),
-		"END_JSON",
+			knowledgeGaps: ["specific gap or missing evidence"],
+			shouldContinue: true,
+			terminationReason: "quality_threshold",
+			nextActions: [
+				{ type: "search", query: "targeted search query" },
+				{ type: "fetchUrl", url: "https://example.com/primary-doc" },
+			],
+		}),
 	].join("\n");
 }
 

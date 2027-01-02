@@ -1,13 +1,13 @@
 // src/search/research/actions.mjs — What a round does: planning its searches and fetches, and running them.
 
 import { runChildSearch } from "../child-search.mjs";
+import { askForJson, parseStructuredJson } from "../model-json.mjs";
 import {
 	buildSourceRegistry,
 	classifySourceType,
 	normalizeUrl,
 	trimText,
 } from "../sources.mjs";
-import { parseStructuredJson } from "../synthesis.mjs";
 import { sanitizeResearchQuery } from "./text.mjs";
 
 export function summarizeEngineAnswers(result) {
@@ -70,27 +70,20 @@ export function buildResearchActionPrompt(
 		gapSection,
 		usedUrlSection,
 		"",
-		"Respond ONLY with JSON wrapped in BEGIN_JSON / END_JSON markers:",
-		"BEGIN_JSON",
-		JSON.stringify(
-			{
-				actions: [
-					{
-						type: "search",
-						query: "specific search query",
-						researchGoal: "what this action should clarify",
-					},
-					{
-						type: "fetchUrl",
-						url: "https://example.com/docs/relevant-page",
-						researchGoal: "extract specific information from this page",
-					},
-				],
-			},
-			null,
-			2,
-		),
-		"END_JSON",
+		askForJson({
+			actions: [
+				{
+					type: "search",
+					query: "specific search query",
+					researchGoal: "what this action should clarify",
+				},
+				{
+					type: "fetchUrl",
+					url: "https://example.com/docs/relevant-page",
+					researchGoal: "extract specific information from this page",
+				},
+			],
+		}),
 	].join("\n");
 }
 
@@ -120,17 +113,14 @@ export function validateAction(action) {
  */
 export async function executeResearchAction(
 	action,
-	{ locale = null, short = true, usedQueries, usedUrls, maxChars = 8000 } = {},
+	{ locale = null, usedQueries, usedUrls, maxChars = 8000 } = {},
 ) {
 	if (action.type === "search") {
 		const normalizedQuery = sanitizeResearchQuery(action.query).toLowerCase();
 		usedQueries.add(normalizedQuery);
 
 		try {
-			const result = await runChildSearch(action.query, {
-				locale,
-				short,
-			});
+			const result = await runChildSearch(action.query, { locale });
 			const sources = buildSourceRegistry(result, action.query);
 			return {
 				ok: true,

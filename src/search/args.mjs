@@ -70,6 +70,11 @@ export function parseSearchArgs(argv) {
 			`Unknown --research-scale "${scale ?? ""}" (expected quick|standard|deep) — ignoring.`,
 		);
 
+	const synthesize =
+		engine === "all" && !fast && (on("--synthesize") || oldSynthesisDepth);
+	const research =
+		on("--research") || on("--deep-research") || depth === "research";
+
 	return {
 		engine,
 		query: words.slice(1).join(" "),
@@ -77,17 +82,16 @@ export function parseSearchArgs(argv) {
 		stdin: on("--stdin"),
 		visible: on("--visible") || on("--always-visible"),
 		locale: flags.get("--locale"),
-		short: !on("--full"),
+		/** Previews are for reading at a glance: what is made of the answers needs all of them. */
+		short: !on("--full") && !synthesize,
 		fast,
-		synthesize:
-			engine === "all" && !fast && (on("--synthesize") || oldSynthesisDepth),
+		synthesize,
 		grounded: deep,
 		synthesizer: flags.get("--synthesizer"),
 		topSource: on("--fetch-top-source"),
 		inline: on("--inline"),
 		outFile: flags.get("--out"),
-		research:
-			on("--research") || on("--deep-research") || depth === "research",
+		research,
 		// Left unset, the research itself decides how much effort the question needs.
 		breadth: flags.get("--breadth") ?? preset?.breadth,
 		iterations: flags.get("--iterations") ?? preset?.iterations,

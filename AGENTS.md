@@ -183,8 +183,9 @@ Google serves two page layouts at once, and one browser can get both within a mi
 1. Waits for the latest answer to have text and for Gemini to stop writing it. Do not use an innerText length threshold: in the old layout the whole `model-response` innerText includes the locale-specific "Gemini said" label, so a short answer like `"Paris"` was 58 chars and never crossed the old 60-char bar, timing out the 45s wait and the 70s hard kill.
 2. Keeps the Gemini tab foregrounded while waiting in headless all-mode.
 3. Clicks the button that copies the latest answer. The page has many copy buttons (the question, code blocks, links), so the last one on the page is not always the right one.
-4. Falls back to the answer's text on the page when the clipboard is empty, echoes the question, or is much shorter than that text.
+4. Falls back to the answer's text on the page when the clipboard is empty, echoes the question, or is much shorter than that text. That text has lost its formatting, and JSON is shown as a tree there, so it must stay the exception (`bestAnswer` in `gemini-page.mjs`).
 5. Reads the sources from the page each time, because the copied text has none. Each is a button whose address is only in its `jslog` attribute, as base64 of JSON (seen in the old layout; the new one had none to look at). A button for several sources names only the first.
+6. Ask it for JSON with `askForJson` (`src/search/model-json.mjs`), which wants a code block. Outside one, Gemini treats JSON as Markdown and `\"` becomes `"`: 0 of 8 answers with quotes in them could be parsed, with one 8 of 8 (2027-01-02).
 
 The same `[data-message-author-role]`-style "find the response after the last user message" pattern used by ChatGPT would not work on Gemini because Gemini does not use `data-message-author-role` attributes — it marks turns with `<model-response>` or `[data-test-id="model-response"]`.
 

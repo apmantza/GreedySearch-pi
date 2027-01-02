@@ -3,58 +3,9 @@
 //
 // Extracted from search.mjs to reduce file complexity.
 
-import { jsonrepair } from "jsonrepair";
 import { ALL_ENGINES } from "./constants.mjs";
+import { askForJson } from "./model-json.mjs";
 import { trimText } from "./sources.mjs";
-
-export function parseStructuredJson(text) {
-	if (!text) return null;
-	let trimmed = String(text).trim();
-
-	// Look for BEGIN_JSON/END_JSON markers first
-	const beginIdx = trimmed.indexOf("BEGIN_JSON");
-	const endIdx = trimmed.indexOf("END_JSON");
-	if (beginIdx !== -1 && endIdx !== -1 && beginIdx < endIdx) {
-		trimmed = trimmed.slice(beginIdx + "BEGIN_JSON".length, endIdx).trim();
-	} else {
-		// Strip out common LLM preamble text before the actual JSON
-		const jsonStart = trimmed.indexOf("{");
-		if (jsonStart > 0) {
-			trimmed = trimmed.slice(jsonStart);
-		}
-	}
-
-	const candidates = [
-		trimmed,
-		trimmed
-			.replace(/^```json\s*/i, "")
-			.replace(/^```\s*/i, "")
-			.replace(/```$/i, "")
-			.trim(),
-	];
-
-	// Find the outermost JSON object via brace matching (avoids ReDoS-prone .* patterns)
-	const firstBrace = trimmed.indexOf("{");
-	const lastBrace = trimmed.lastIndexOf("}");
-	if (firstBrace !== -1 && lastBrace !== -1 && firstBrace < lastBrace) {
-		candidates.push(trimmed.slice(firstBrace, lastBrace + 1));
-	}
-
-	for (const candidate of candidates) {
-		try {
-			return JSON.parse(candidate);
-		} catch {
-			try {
-				// LLM JSON occasionally contains raw newlines or unescaped nested
-				// quotes. Use a real repair parser instead of growing regex patches.
-				return JSON.parse(jsonrepair(candidate));
-			} catch {
-				// try next candidate
-			}
-		}
-	}
-	return null;
-}
 
 /**
  * A research report as the model wrote it, with the fields that OUTPUT_SCHEMA in
@@ -91,6 +42,7 @@ export function reportFields(parsed) {
 	return out;
 }
 
+/** A combined answer in the shape that is promised. Without a payload, the model wrote plain text: that is the answer. */
 export function normalizeSynthesisPayload(
 	payload,
 	sources,
@@ -125,21 +77,8 @@ export function normalizeSynthesisPayload(
 		? payload.recommendedSources.filter((id) => sourceIds.has(id)).slice(0, 6)
 		: [];
 
-	// Clean up fallback answer if it contains preamble text
-	// Use indexOf/lastIndexOf instead of [\s\S]* patterns to avoid ReDoS
-	let cleanFallback = "";
-	if (fallbackAnswer) {
-		const firstBrace = fallbackAnswer.indexOf("{");
-		const lastBrace = fallbackAnswer.lastIndexOf("}");
-		if (firstBrace !== -1 && lastBrace !== -1 && firstBrace < lastBrace) {
-			cleanFallback = fallbackAnswer.slice(firstBrace, lastBrace + 1);
-		} else {
-			cleanFallback = fallbackAnswer;
-		}
-	}
-
 	return {
-		answer: trimText(payload?.answer || cleanFallback || fallbackAnswer, 4000),
+		answer: String(payload?.answer || fallbackAnswer).trim(),
 		agreement: {
 			level: agreementLevel,
 			summary: trimText(payload?.agreement?.summary || "", 280),
@@ -279,24 +218,16 @@ export function buildSynthesisPrompt(
 		"- List any important caveats or limitations",
 		"- recommendedSources: the 2-4 source IDs most worth reading for this query",
 		"",
-		"Respond ONLY with a JSON object wrapped in BEGIN_JSON / END_JSON markers:",
-		"",
-		"BEGIN_JSON",
-		JSON.stringify(
-			{
-				answer: "<your markdown answer here>",
-				agreement: {
-					level: "high|medium|mixed|conflicting",
-					summary: "<one sentence>",
-				},
-				differences: ["<notable difference between engines, if any>"],
-				caveats: ["<important caveat or limitation>"],
-				recommendedSources: ["S1", "S2"],
+		askForJson({
+			answer: "<your markdown answer here>",
+			agreement: {
+				level: "high|medium|mixed|conflicting",
+				summary: "<one sentence>",
 			},
-			null,
-			2,
-		),
-		"END_JSON",
+			differences: ["<notable difference between engines, if any>"],
+			caveats: ["<important caveat or limitation>"],
+			recommendedSources: ["S1", "S2"],
+		}),
 	].join("\n");
 }
 

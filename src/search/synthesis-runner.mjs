@@ -6,12 +6,12 @@
 
 import { ENGINES, findEngine, SYNTHESIZERS } from "../engines.mjs";
 import { closeTab, ensureChrome, openNewTab } from "./chrome.mjs";
+import { parseStructuredJson } from "./model-json.mjs";
 import { runExtractor } from "./run-extractor.mjs";
 import {
 	buildSynthesisPrompt,
 	getEngineSummaryKeys,
 	normalizeSynthesisPayload,
-	parseStructuredJson,
 } from "./synthesis.mjs";
 import { buildSourceRegistry } from "./sources.mjs";
 

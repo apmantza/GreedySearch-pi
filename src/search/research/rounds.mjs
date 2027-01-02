@@ -121,7 +121,6 @@ export async function runActions(state, round, actions) {
 			tracker.startAction(action.type, target.slice(0, 60));
 			runs[i] = await executeResearchAction(action, {
 				locale: state.locale,
-				short: state.short,
 				usedQueries: state.usedQueries,
 				usedUrls: state.usedUrls,
 				maxChars: 8000,

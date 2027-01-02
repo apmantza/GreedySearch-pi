@@ -1,5 +1,6 @@
 // src/search/research/evidence.mjs — The sources a run has read, and what it learned from them.
 
+import { askForJson } from "../model-json.mjs";
 import { computeCompositeScore, normalizeUrl, trimText } from "../sources.mjs";
 import { runGeminiPrompt } from "../synthesis-runner.mjs";
 import { parseGeminiJson, tokenSet, uniqueStrings } from "./text.mjs";
@@ -86,32 +87,25 @@ function buildEvidenceExtractionPrompt(
 		`Open question ledger: ${JSON.stringify(openQuestions, null, 2)}`,
 		`Fetched sources: ${JSON.stringify(sourceSnippets, null, 2)}`,
 		"",
-		"Respond ONLY with JSON wrapped in BEGIN_JSON / END_JSON markers:",
-		"BEGIN_JSON",
-		JSON.stringify(
-			{
-				extractions: [
-					{
-						sourceId: "S1",
-						url: "https://example.com/source",
-						rational: "why this source matters for the goal",
-						evidence:
-							"specific quoted/paraphrased evidence with numbers, dates, caveats",
-						summary: "concise contribution to the research question",
-						answers: [
-							{
-								id: "Q1",
-								evidence: "brief evidence that closes the question",
-							},
-						],
-						newQuestions: ["new sub-question raised by this source"],
-					},
-				],
-			},
-			null,
-			2,
-		),
-		"END_JSON",
+		askForJson({
+			extractions: [
+				{
+					sourceId: "S1",
+					url: "https://example.com/source",
+					rational: "why this source matters for the goal",
+					evidence:
+						"specific quoted/paraphrased evidence with numbers, dates, caveats",
+					summary: "concise contribution to the research question",
+					answers: [
+						{
+							id: "Q1",
+							evidence: "brief evidence that closes the question",
+						},
+					],
+					newQuestions: ["new sub-question raised by this source"],
+				},
+			],
+		}),
 	].join("\n");
 }
 
@@ -229,43 +223,37 @@ function buildEvidenceAndLearningPrompt(
 			`Sources for evidence extraction (Task A): ${JSON.stringify(extractionSourceSnippets)}`,
 			`Fetched source snippets (Task B context): ${JSON.stringify(learningSourceSnippets)}`,
 			"",
-			"Respond ONLY with JSON wrapped in BEGIN_JSON / END_JSON markers, combining both tasks into one object:",
-			"BEGIN_JSON",
-			JSON.stringify(
-				{
-					extractions: [
-						{
-							sourceId: "S1",
-							url: "https://example.com/source",
-							rational: "why this source matters for the goal",
-							evidence:
-								"specific quoted/paraphrased evidence with numbers, dates, caveats",
-							summary: "concise contribution to the research question",
-							answers: [
-								{
-									id: "Q1",
-									evidence: "brief evidence that closes the question",
-								},
-							],
-							newQuestions: ["new sub-question raised by this source"],
-						},
-					],
-					learnings: ["concise, information-dense learning"],
-					answeredQuestions: [
-						{
-							id: "Q1",
-							evidence: "brief evidence that closes this question",
-							sourceIds: ["S1"],
-						},
-					],
-					newQuestions: ["new sub-question discovered from the evidence"],
-					followUpQueries: ["specific next search query"],
-					gaps: ["important uncertainty or missing evidence"],
-				},
-				null,
-				2,
-			),
-			"END_JSON",
+			"Combine both tasks into one object.",
+			askForJson({
+				extractions: [
+					{
+						sourceId: "S1",
+						url: "https://example.com/source",
+						rational: "why this source matters for the goal",
+						evidence:
+							"specific quoted/paraphrased evidence with numbers, dates, caveats",
+						summary: "concise contribution to the research question",
+						answers: [
+							{
+								id: "Q1",
+								evidence: "brief evidence that closes the question",
+							},
+						],
+						newQuestions: ["new sub-question raised by this source"],
+					},
+				],
+				learnings: ["concise, information-dense learning"],
+				answeredQuestions: [
+					{
+						id: "Q1",
+						evidence: "brief evidence that closes this question",
+						sourceIds: ["S1"],
+					},
+				],
+				newQuestions: ["new sub-question discovered from the evidence"],
+				followUpQueries: ["specific next search query"],
+				gaps: ["important uncertainty or missing evidence"],
+			}),
 		].join("\n");
 	};
 

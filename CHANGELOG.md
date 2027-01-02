@@ -46,6 +46,14 @@
 
 ### Fixed
 
+- **Gemini's structured answers can be read** (`src/search/model-json.mjs`, `extractors/gemini.mjs`, `extractors/gemini-page.mjs`) — when a question had to do with quotes or backslashes, research and combined answers often failed with "Gemini returned invalid structured JSON", or lost backslashes. They are now asked for in a code block. Gemini's answer is also no longer read from the page, without its formatting, just because it is shorter than the question.
+
+- **Combined answers keep their formatting** (`src/search/synthesis.mjs`) — headings, lists and code came out as one line, cut at 4000 characters.
+
+- **Research and combined answers work with whole answers** (`src/search/args.mjs`, `src/search/child-search.mjs`) — on the CLI, `--synthesize` and research without `--full` had only the first 300 characters of each.
+
+- **Google's answers have no "[Highlight start]" in them** (`extractors/google-page.mjs`) — these notes for screen readers are hidden on the page.
+
 - **Searches close their tabs** (`src/search/chrome.mjs`, `src/search/synthesis-runner.mjs`) — each `all` search left four open, and research one more for everything it asked Gemini, until Chrome was stopped.
 
 - **The visible retry notices a solved challenge** (`src/search/challenge-detect.mjs`) — for Perplexity and Semantic Scholar it looked for cookies that a page can't see, so it always waited its full time.

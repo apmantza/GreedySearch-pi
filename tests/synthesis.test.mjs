@@ -1,13 +1,14 @@
 // The combined answer: who writes it, what they are asked, and reading what comes back.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { askForJson, parseStructuredJson } from "../src/search/model-json.mjs";
 import { parseGeminiJson } from "../src/search/research/text.mjs";
 import { claimsFrom } from "../src/search/simple-research.mjs";
 import { normalizeSynthesizer } from "../src/search/synthesis-runner.mjs";
 import {
 	buildSynthesisPrompt,
 	getEngineSummaryKeys,
-	parseStructuredJson,
+	normalizeSynthesisPayload,
 	reportFields,
 } from "../src/search/synthesis.mjs";
 
@@ -47,6 +48,36 @@ test("synthesis prompt: size budget bounds 6-engine grounded prompt", () => {
 	);
 	const prompt = buildSynthesisPrompt("test", results, [], { grounded: true });
 	assert.ok(prompt.length < 26000, `${prompt.length} characters`);
+});
+
+// Recurrence: outside a code block Gemini's page drops the backslash before a quote. On 2027-01-02 none of four answers
+// with quotes in them could be read, and a whole research report was lost.
+test("structured JSON: the prompt asks for a code block", () => {
+	const example = { answer: "text" };
+	assert.match(askForJson(example), /one ```json code block/);
+	assert.deepEqual(parseStructuredJson(askForJson(example)), example);
+	assert.ok(buildSynthesisPrompt("q", {}, []).includes("```json\n{"));
+});
+const CODE = { answer: 'Write `\\"` in {JSON}:\n```json\n{"a": 1}\n```\nDone.' };
+for (const [name, text] of [
+	["from Gemini's copy button", "```json\n" + JSON.stringify(CODE, null, 2) + "\n```"],
+	["from ChatGPT's page, which shows the language", "JSON\n" + JSON.stringify(CODE)],
+	["after an introduction with braces", "Here is {the object}:\n```json\n" + JSON.stringify(CODE) + "\n```\nAnything else?"],
+])
+	test(`structured JSON: code and braces in a text survive, ${name}`, () =>
+		assert.deepEqual(parseStructuredJson(text), CODE));
+test("structured JSON: what was written is kept when the end is missing", () =>
+	assert.equal(parseStructuredJson('```json\n{"answer": "half an ans').answer, "half an ans"));
+
+// Recurrence: a combined answer came out as one line, without its lists and code, and was cut at 4000 characters.
+test("combined answer: kept as it was written", () => {
+	const answer = `## Redis\n\n- fast\n\n\`\`\`bash\n${"  SET a 1\n".repeat(600)}\`\`\``;
+	assert.equal(normalizeSynthesisPayload({ answer }, []).answer, answer);
+});
+// Recurrence: text that wasn't JSON was cut down to what stood between its first and last brace.
+test("combined answer: plain text instead of JSON is the answer", () => {
+	const text = "Redis is fast.\n\nUse {a} or {b}, not both.";
+	assert.equal(normalizeSynthesisPayload(null, [], text).answer, text);
 });
 
 test("structured JSON: repairs raw newlines inside strings", () => {

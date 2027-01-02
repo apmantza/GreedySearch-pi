@@ -28,10 +28,9 @@ function shouldForwardChildStderr(line) {
 
 function runFastAllSearch(
 	query,
-	{ locale = null, short = true, timeoutMs = 140000 } = {},
+	{ locale = null, timeoutMs = 140000 } = {},
 ) {
-	const args = [SEARCH_BIN, "all", "--inline", "--stdin", "--fast"];
-	if (!short) args.push("--full");
+	const args = [SEARCH_BIN, "all", "--inline", "--stdin", "--fast", "--full"];
 	if (locale) args.push("--locale", locale);
 
 	return new Promise((resolve, reject) => {

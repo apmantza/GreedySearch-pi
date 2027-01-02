@@ -25,7 +25,8 @@ import {
 } from "./research/questions.mjs";
 import { log, progress, uniqueStrings } from "./research/text.mjs";
 import { writeResearchBundle } from "./research/bundle.mjs";
-import { parseStructuredJson, reportFields } from "./synthesis.mjs";
+import { parseStructuredJson } from "./model-json.mjs";
+import { reportFields } from "./synthesis.mjs";
 import { writeSourcesToFiles } from "./file-sources.mjs";
 import { fetchMultipleSources } from "./fetch-source.mjs";
 import { runGeminiPrompt } from "./synthesis-runner.mjs";
@@ -112,36 +113,22 @@ export async function runSimpleResearchMode({
 	let combinedSources = [];
 	let fetchedSources = [];
 	const searchAngles = buildSearchAngles(query);
-	const searchResults = [];
-	progressTracker.startAction(
-		"search",
-		`${searchAngles.length} angles (serialized: shared Chrome)`,
-	);
 	// Serialized on purpose: each child is an `all` fan-out against the same
 	// Chrome on port 9222 — parallel fan-outs break each other (ChatGPT's
 	// anonymous tab loses foreground and its recovery kills the shared Chrome
 	// mid-fan-out; repro'd 2027-01). Fetch/synthesis steps below stay concurrent.
-	const angleOutcomes = [];
 	for (const angle of searchAngles) {
+		progressTracker.startAction("search", angle);
 		try {
-			const value = await runChildSearch(angle, { locale, short: true });
-			angleOutcomes.push({ status: "fulfilled", value });
-		} catch (reason) {
-			angleOutcomes.push({ status: "rejected", reason });
+			const result = await runChildSearch(angle, { locale });
+			combinedSources = mergeSourcesByUrl(
+				combinedSources,
+				buildSourceRegistry(result, angle),
+			);
+		} catch (error) {
+			log(`Simple search angle "${angle}" failed: ${error.message}`);
 		}
-	}
-	for (let i = 0; i < searchAngles.length; i++) {
-		const angle = searchAngles[i];
-		const outcome = angleOutcomes[i];
 		progressTracker.endAction();
-		if (outcome.status === "fulfilled") {
-			const result = outcome.value;
-			searchResults.push({ angle, result });
-			const sources = buildSourceRegistry(result, angle);
-			combinedSources = mergeSourcesByUrl(combinedSources, sources);
-		} else {
-			log(`Simple search angle "${angle}" failed: ${outcome.reason.message}`);
-		}
 	}
 
 	// Step 2: Fetch top sources

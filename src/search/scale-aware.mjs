@@ -5,9 +5,9 @@
 // X" queries get a fast single-pass path; complex/multi-faceted queries get
 // the full iterative treatment (possibly with adjusted breadth/iterations).
 
+import { askForJson, parseStructuredJson } from "./model-json.mjs";
 import { trimText } from "./sources.mjs";
 import { runGeminiPrompt } from "./synthesis-runner.mjs";
-import { parseStructuredJson } from "./synthesis.mjs";
 
 const COMPLEXITY_PROMPT_TIMEOUT_MS = 30_000;
 
@@ -33,20 +33,13 @@ export async function classifyResearchComplexity(query) {
 		"- complex: Multi-faceted survey, landscape analysis, or cross-domain investigation.",
 		"  Benefits from parallel research directions and iterative deepening.",
 		"",
-		"Respond ONLY with JSON wrapped in BEGIN_JSON / END_JSON markers:",
-		"BEGIN_JSON",
-		JSON.stringify(
-			{
-				complexity: "simple",
-				reasoning: "narrow factual question",
-				suggestedBreadth: 1,
-				suggestedIterations: 1,
-				needsAcademicSources: false,
-			},
-			null,
-			2,
-		),
-		"END_JSON",
+		askForJson({
+			complexity: "simple",
+			reasoning: "narrow factual question",
+			suggestedBreadth: 1,
+			suggestedIterations: 1,
+			needsAcademicSources: false,
+		}),
 		"",
 		"Query: " + query,
 	].join("\n");
