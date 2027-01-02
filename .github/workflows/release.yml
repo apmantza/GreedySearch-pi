@@ -112,45 +112,10 @@ jobs:
           fi
           echo "Extension entry loads OK"
 
-      - name: Verify all files listed in package.json are in the tarball
+      - name: The package has what package.json lists
         if: steps.meta.outputs.needs_npm_publish == 'true'
         shell: bash
-        run: |
-          npm pack
-          TARBALL=$(ls *.tgz)
-          TMPDIR=$(mktemp -d)
-          tar -xzf "$TARBALL" -C "$TMPDIR"
-
-          # Verify the pi.extensions and package files entries exist
-          export GS_PKG_DIR="$TMPDIR/package"
-          node -e "
-            const path = require('path');
-            const fs = require('fs');
-            const pkgDir = process.env.GS_PKG_DIR;
-            const pkg = require(path.join(pkgDir, 'package.json'));
-            const pi = pkg.pi || {};
-            const entries = []
-              .concat(pi.extensions || [])
-              .concat(pkg.files || []);
-            for (const entry of entries) {
-              // directories end with / — just check the first file inside
-              const full = path.join(pkgDir, entry);
-              if (entry.endsWith('/')) {
-                if (!fs.existsSync(full) || !fs.readdirSync(full).length) {
-                  console.error('ERROR: missing/empty tarball dir: ' + entry);
-                  process.exit(1);
-                }
-                console.log('OK: dir -> ' + entry);
-              } else {
-                if (!fs.existsSync(full)) {
-                  console.error('ERROR: missing tarball entry: ' + entry);
-                  process.exit(1);
-                }
-                console.log('OK: file -> ' + entry);
-              }
-            }
-          "
-          rm -rf "$TMPDIR"
+        run: npm pack --dry-run --json | node scripts/check-package.mjs
 
       - name: Dry-run publish (validates tarball)
         if: steps.meta.outputs.needs_npm_publish == 'true'
