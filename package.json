@@ -1,6 +1,6 @@
 {
 	"name": "@apmantza/greedysearch-pi",
-	"version": "2.1.6",
+	"version": "3.0.0",
 	"description": "Ask a council of AIs for a second opinion: Perplexity, Google AI, ChatGPT and Gemini answer, and you get one combined answer, where they agree or differ, and their sources. Cited deep research for hard questions. No API keys.",
 	"type": "module",
 	"keywords": [
@@ -36,7 +36,7 @@
 		"test:pi-roam": "node scripts/test-pi-roam-plugin.mjs"
 	},
 	"engines": {
-		"node": ">=20.11.0"
+		"node": "^22.22.2 || ^24.15.0 || >=26.0.0"
 	},
 	"files": [
 		"index.ts",
