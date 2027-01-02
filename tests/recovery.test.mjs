@@ -1,11 +1,7 @@
 // Which failures of a headless search are tried again in a visible window.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-	findHeadlessBlockedEngines,
-	isHeadlessBlockedError,
-	isManualVerificationError,
-} from "../src/search/recovery.mjs";
+import { findBlockedEngines } from "../src/search/recovery.mjs";
 
 const PERPLEXITY_BLOCKED =
 	"Perplexity input not found — page may be blocked or in unexpected state";
@@ -35,23 +31,11 @@ for (const [name, error, blocked] of [
 		false,
 	],
 ])
-	test(name, () => assert.equal(isHeadlessBlockedError(error), blocked));
-
-// These leave the visible Chrome open, for the user to solve.
-for (const [name, error, manual] of [
-	[
-		"perplexity manual verification",
-		"Perplexity verification required — please solve it manually in the browser window",
-		true,
-	],
-	["recovery engine manual verification", SCHOLAR_VERIFY, true],
-	["non-verification extractor failure", "selector changed", false],
-])
-	test(`manualVerification: ${name}`, () => assert.equal(isManualVerificationError(error), manual));
+	test(name, () => assert.deepEqual(findBlockedEngines({ perplexity: { error } }), blocked ? ["perplexity"] : []));
 
 test("visible retry engines: google excluded from recovery", () =>
 	assert.deepEqual(
-		findHeadlessBlockedEngines({
+		findBlockedEngines({
 			perplexity: { error: PERPLEXITY_BLOCKED },
 			chatgpt: { error: "ChatGPT verification required" },
 			google: { error: "Google verification required" },
@@ -63,7 +47,7 @@ test("visible retry engines: google excluded from recovery", () =>
 // said "input not found" started visible recovery and a 5-minute wait that could never succeed.
 test("login-required envelope suppresses visible recovery despite matching error text", () =>
 	assert.deepEqual(
-		findHeadlessBlockedEngines({
+		findBlockedEngines({
 			perplexity: {
 				error: PERPLEXITY_BLOCKED,
 				_envelope: { blockedBy: "login-required" },
@@ -73,7 +57,7 @@ test("login-required envelope suppresses visible recovery despite matching error
 	));
 test("plain signup-wall error message does not trigger visible recovery", () =>
 	assert.deepEqual(
-		findHeadlessBlockedEngines({
+		findBlockedEngines({
 			perplexity: {
 				error:
 					"Error: Perplexity requires sign-in — anonymous queries are blocked by a signup wall from this network. Sign in once via /greedy-visible (or `node bin/visible.mjs`), then retry; the shared Chrome profile keeps the session for headless runs.",

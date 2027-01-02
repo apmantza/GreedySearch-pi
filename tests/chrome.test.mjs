@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { connect } from "node:net";
 import { test } from "node:test";
 import {
@@ -10,6 +12,7 @@ import {
 	getPortPid,
 	isChromeHeadless,
 } from "../src/search/browser-lifecycle.mjs";
+import { projectCopy } from "./helpers.mjs";
 
 // Recurrence: lsof also lists a port's clients, lowest pid first. An `all` search that had just launched Chrome was
 // taken for a ghost process on the port by its own extractor, and killed.
@@ -46,3 +49,23 @@ test("stale cleanup: Windows backslash profile path verifies as GreedySearch Chr
 test("stale cleanup: renderer child is not treated as browser process", () =>
 	assert.ok(!commandLineMatchesGreedyChrome(renderer, profile)));
 test("isChromeHeadless: function exists", () => assert.equal(typeof isChromeHeadless, "function"));
+
+// Recurrence: each was closed through the first tab in the list. When that one was closing too, the others stayed open.
+test("closing tabs: Chrome is asked for each one, through no other tab", async () => {
+	const asked = [];
+	const chrome = createServer((request, response) => {
+		asked.push(request.url);
+		response.end("Target is closing");
+	}).listen(0, "localhost");
+	await once(chrome, "listening");
+	try {
+		const copy = projectCopy("src", "extractors");
+		const constants = copy.path("src", "search", "constants.mjs");
+		writeFileSync(constants, readFileSync(constants, "utf8").replace("GREEDY_PORT = 9222", `GREEDY_PORT = ${chrome.address().port}`));
+		const { closeTabs } = await copy.load("src", "search", "chrome.mjs");
+		await closeTabs(["A", "B"]);
+		assert.deepEqual(asked.sort(), ["/json/close/A", "/json/close/B"]);
+	} finally {
+		chrome.close();
+	}
+});

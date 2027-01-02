@@ -14,6 +14,7 @@ java -jar ~/tla/tla2tools.jar -config ChromeLifecycle.cfg -deadlock ChromeLifecy
 java -jar ~/tla/tla2tools.jar -config ExtractorWaits.cfg     -deadlock ExtractorWaits   # single-shot gate: expect InvNoGeomFail violation
 java -jar ~/tla/tla2tools.jar -config ExtractorWaitsPoll.cfg -deadlock ExtractorWaits   # polling discipline: expect clean
 java -jar ~/tla/tla2tools.jar -config LifecycleOwnership.cfg -deadlock LifecycleOwnership   # lock design, budget arbitration + TTL
+java -jar ~/tla/tla2tools.jar -config RecoveryMachine.cfg    -deadlock RecoveryMachine     # expect clean
 java -jar ~/tla/tla2tools.jar -config ResearchRounds.cfg     -deadlock ResearchRounds      # expect InvRoundsNonEmpty violation
 java -jar ~/tla/tla2tools.jar -config SynthesisPipeline.cfg  SynthesisPipeline              # NO -deadlock: termination is structural
 ```
@@ -51,18 +52,13 @@ behaviors, not model artifacts.
 
 ## RecoveryMachine.tla
 
-The headless -> visible escalation *decision* machine from
-`src/search/recovery.mjs` + `bin/search.mjs` (single-engine retry and
-fan-out double-retry), for two concurrent searches on one shared browser.
-Phases are monotone per search, which bounds retry depth structurally.
-Validated clean except one residual inconsistency:
+Which blocked engines are asked again in a window, and when a person is asked
+to help: `src/search/visible-retry.mjs` and `src/search/recovery.mjs`, for two
+searches on one shared browser. Run with TLC on 2027-01-02: clean, 255 states.
 
-| Invariant                | Defect                                                                                                                                     | Issue |
-| ---                      | ---                                                                                                                                        | ---   |
-| `InvAccountNeverRetries` | an engine reporting a non-recoverable block on the first visible retry is still second-retried (skip only enforced at candidate selection) | #73   |
-
-The rest of the machine validates: retry depth is monotone, escalations
-cannot repeat, account blocks never trigger the first escalation.
+Its first version found that an engine which ran into an account wall during
+the first visible retry was still asked a second time (#73). Put that back into
+`After`, and `InvAccountNeverRetries` fails again in five steps.
 
 ## ResearchLedger.tla
 

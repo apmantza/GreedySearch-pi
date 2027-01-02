@@ -10,93 +10,60 @@ const __dir =
 	import.meta.dirname ||
 	new URL(".", import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1");
 
-/** @param {string} engine - its name in src/engines.mjs */
+/**
+ * @param {string} engine - its name in src/engines.mjs
+ * @param {string} query
+ * @param {{ tab?: string, short?: boolean, timeLimitMs?: number, locale?: string }} [options]
+ * @returns {Promise<object>} its answer. When it fails, what blocked it is in the error's `envelope`.
+ */
 export function runExtractor(
 	engine,
 	query,
-	tabPrefix = null,
-	short = false,
-	timeoutMs = ENGINES[engine].timeLimitMs,
-	locale = null,
+	{ tab, short, timeLimitMs = ENGINES[engine].timeLimitMs, locale } = {},
 ) {
 	const script = ENGINES[engine].extractor;
-	const extraArgs = [
-		...(tabPrefix ? ["--tab", tabPrefix] : []),
-		...(short ? ["--short"] : []),
-		...(locale ? ["--locale", locale] : []),
-	];
 	return new Promise((resolve, reject) => {
 		const proc = endWithThisProcess(
 			spawn(
 				process.execPath,
-				[join(__dir, "..", "..", "extractors", script), "--stdin", ...extraArgs],
-				{
-					stdio: ["pipe", "pipe", "pipe"],
-					env: { ...process.env, CDP_PROFILE_DIR: GREEDY_PROFILE_DIR },
-				},
+				[
+					join(__dir, "..", "..", "extractors", script),
+					// Not as an argument: those are shown in the list of processes.
+					"--stdin",
+					...(tab ? ["--tab", tab] : []),
+					...(short ? ["--short"] : []),
+					...(locale ? ["--locale", locale] : []),
+				],
+				{ env: { ...process.env, CDP_PROFILE_DIR: GREEDY_PROFILE_DIR } },
 			),
 		);
-		// Pipe query via stdin to avoid leaking it in process table command-line
-		proc.stdin.write(query);
-		proc.stdin.end();
+		proc.stdin.end(query);
 		let out = "";
 		let err = "";
 		proc.stdout.on("data", (d) => (out += d));
-		// Forward child stderr to parent so [engine] stage: lines are visible
-		// in real time. Also retain the buffer for the timeout diagnostic path.
 		proc.stderr.on("data", (d) => {
 			err += d;
-			if (process.env.GREEDY_SEARCH_CHILD_STDERR !== "0") {
+			if (process.env.GREEDY_SEARCH_CHILD_STDERR !== "0")
 				process.stderr.write(d);
-			}
 		});
-		const t = setTimeout(() => {
+		const timer = setTimeout(() => {
 			proc.kill();
-			// Surface as much diagnostic info as the killed child produced so the
-			// caller can see *which stage* the extractor was in. handleError()
-			// emits `{ _envelope, error }` JSON to stdout on graceful failure,
-			// but a hard kill discards whatever was buffered.
-			const tailLines = (s, n = 20) =>
-				String(s ?? "")
-					.split(/\r?\n/)
-					.filter(Boolean)
-					.slice(-n)
-					.join("\n");
-			let envelope = null;
-			try {
-				const parsed = JSON.parse(out.trim());
-				if (parsed._envelope) envelope = parsed._envelope;
-			} catch {}
-			const errObj = new Error(
-				`${script} timed out after ${timeoutMs / 1000}s` +
-					(envelope?.lastStage ? ` (last stage: ${envelope.lastStage})` : ""),
-			);
-			errObj.engineScript = script;
-			errObj.lastStage = envelope?.lastStage || null;
-			errObj.partialErr = tailLines(err);
-			errObj.partialOut = tailLines(out);
-			reject(errObj);
-		}, timeoutMs);
+			reject(new Error(`${script} timed out after ${timeLimitMs / 1000}s`));
+		}, timeLimitMs);
 		proc.on("close", (code) => {
-			clearTimeout(t);
-			if (code === 0) {
-				try {
-					resolve(JSON.parse(out.trim()));
-				} catch {
-					reject(new Error(`bad JSON from ${script}: ${out.slice(0, 100)}`));
-				}
-			} else {
-				// Try to parse structured error envelope from stdout before falling back
-				let envelope = null;
-				try {
-					const parsed = JSON.parse(out.trim());
-					if (parsed._envelope) envelope = parsed._envelope;
-				} catch {}
-				const msg = err.trim() || `extractor exit ${code}`;
-				const errObj = new Error(msg);
-				if (envelope) errObj.envelope = envelope;
-				reject(errObj);
-			}
+			clearTimeout(timer);
+			let answer;
+			try {
+				answer = JSON.parse(out);
+			} catch {}
+			if (code === 0 && answer) return resolve(answer);
+			const error = new Error(
+				code === 0
+					? `bad JSON from ${script}: ${out.slice(0, 100)}`
+					: err.trim() || `extractor exit ${code}`,
+			);
+			if (answer?._envelope) error.envelope = answer._envelope;
+			reject(error);
 		});
 	});
 }

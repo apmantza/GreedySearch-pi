@@ -38,11 +38,21 @@
 
 - **One list of engines** (`src/engines.mjs`) — names, start pages, time limits, visible retries and who can combine the answers were spread over ten files. They are now one row per engine, and a new engine is an extractor and a row. Asked alone, or again in a visible Chrome, an engine now gets the same time as in `all`: 90s for ChatGPT (was 80) and 70s for the others (was 60, Gemini 70). Progress in Pi says "ChatGPT" and "Semantic Scholar".
 
+- **One way to ask an engine, and one visible retry** (`src/search/ask-engines.mjs`, `src/search/visible-retry.mjs`, `src/search/council.mjs`, `src/search/synthesis-runner.mjs`, `bin/search.mjs`) — a search of one engine and one of `all` each had their own, and they had drifted apart. `bin/search.mjs` went from 950 lines to under 200. A search now waits 2 minutes for a challenge to be solved, where it was 5 (`GREEDY_SEARCH_CHALLENGE_WAIT_MS`).
+
 ### Removed
 
 - **Bing Copilot and Logically engines retired** (`extractors/bing-copilot.mjs`, `extractors/logically.mjs`, `src/search/constants.mjs`, `src/search/recovery.mjs`, `src/search/challenge-detect.mjs`, `src/search/chrome.mjs`, `src/tools/*`, `bin/search.mjs`, `bin/mcp.mjs`, tests, fixtures, docs) — both engines are no longer functional against their live targets: Bing Copilot is Cloudflare/Turnstile-blocked in headless on every run (recovery escalation also carries the shared-Chrome kill hazard tracked in #67), and Logically's input-detection race fails in both headless and visible mode (single-shot geometry check against a settling tiptap editor). Removed from the `ENGINES`/`ENGINE_DOMAINS` registries, `HEADLESS_RECOVERY_ENGINES`, `CHALLENGE_ENGINES`, the stealth tab-pre-seed path, tool/MCP descriptions, the progress-tracking regexes, test fixtures (`test-suite/bing-*.html`), and all docs. `HEADLESS_RECOVERY_ENGINES` is now `[perplexity, chatgpt, semantic-scholar]`.
 
 ### Fixed
+
+- **Searches close their tabs** (`src/search/chrome.mjs`, `src/search/synthesis-runner.mjs`) — each `all` search left four open, and research one more for everything it asked Gemini, until Chrome was stopped.
+
+- **The visible retry notices a solved challenge** (`src/search/challenge-detect.mjs`) — for Perplexity and Semantic Scholar it looked for cookies that a page can't see, so it always waited its full time.
+
+- **The visible retry does what it says** (`src/search/visible-retry.mjs`) — an engine that wants a sign-in is no longer asked twice (#73), the window that waits for you is no longer minimized, and one that is blocked again after you solved it is reported as such. When no window can open, the answers of the other engines are kept.
+
+- **Research with `--visible` stays visible** (`src/search/synthesis-runner.mjs`) — everything it asked Gemini switched Chrome back to headless and closed the window.
 
 - **CLI flags no longer end up in the question** — `--research-scale quick` without `--stdin` asked about "… quick". A flag's value before the engine (`--locale de all "…"`) was taken for the engine, so no sources were fetched. An unknown engine is now refused before Chrome starts, and `--help` lists `--out`.
 

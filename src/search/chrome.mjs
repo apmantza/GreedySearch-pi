@@ -39,6 +39,7 @@ import {
 	registerClient,
 } from "./browser-lifecycle.mjs";
 import { stopChrome } from "./launcher.mjs";
+import { httpGet } from "./minimize.mjs";
 
 const __dir =
 	import.meta.dirname ||
@@ -92,9 +93,6 @@ export async function killChrome() {
 		return false;
 	}
 }
-
-// Backward-compat alias
-export const killHeadlessChrome = killChrome;
 
 /**
  * Check if Chrome has been idle too long and kill if so.
@@ -206,41 +204,15 @@ export async function openNewTab(url = "about:blank") {
 	return targetId;
 }
 
-export async function activateTab(targetId) {
-	try {
-		const anchor = await getAnyTab();
-		await cdp([
-			"evalraw",
-			anchor,
-			"Target.activateTarget",
-			JSON.stringify({ targetId }),
-		]);
-	} catch {
-		// best-effort
-	}
-}
-
+/** Asks Chrome itself: a command sent through another tab is lost when that one is closing too. */
 export async function closeTab(targetId) {
-	try {
-		const anchor = await getAnyTab();
-		await cdp([
-			"evalraw",
-			anchor,
-			"Target.closeTarget",
-			JSON.stringify({ targetId }),
-		]);
-	} catch {
-		/* best-effort */
-	}
+	await httpGet(`http://localhost:${GREEDY_PORT}/json/close/${targetId}`);
 }
 
-export async function closeTabs(targetIds = []) {
-	await Promise.all(
-		targetIds.filter(Boolean).map((tid) => closeTab(tid).catch(() => {})),
-	);
-	if (targetIds.length > 0) {
-		await cdp(["list"]).catch(() => null);
-	}
+/** @param {string[]} targetIds */
+export async function closeTabs(targetIds) {
+	await Promise.all(targetIds.map(closeTab));
+	await cdp(["list"]).catch(() => null);
 }
 
 export function probeGreedyChrome(timeoutMs = 3000) {
@@ -385,14 +357,14 @@ export async function ensureChrome() {
 			process.stderr.write(
 				"[greedysearch] Visible Chrome detected — switching to headless mode...\n",
 			);
-			await killHeadlessChrome();
+			await killChrome();
 			forceRelaunch = true;
 		} else if (wantsVisible && headless) {
 			// Visible requested but headless Chrome is running — switch
 			process.stderr.write(
 				"[greedysearch] Headless Chrome detected — switching to visible mode...\n",
 			);
-			await killHeadlessChrome();
+			await killChrome();
 			forceRelaunch = true;
 		}
 	}
