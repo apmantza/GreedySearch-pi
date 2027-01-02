@@ -212,8 +212,6 @@ export async function checkCitationUrls(
 
 /**
  * Shared orchestration: run citation URL check with logging.
- * Used by both runResearchMode() and runSimpleResearchMode() to avoid
- * duplicating the try/catch/logging block.
  */
 export async function runCitationUrlCheck(
 	combinedSources,

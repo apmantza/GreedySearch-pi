@@ -158,6 +158,9 @@ export async function writeReport(state) {
 		recommendedSources: sources.slice(0, 4).map((source) => source.id),
 		synthesized: false,
 	};
+	// Gemini would write one all the same, out of nothing.
+	if (!sources.length && !learnings.length)
+		return { ...synthesis, error: "the searches found no sources" };
 	try {
 		const raw = await runGeminiPrompt(
 			buildFinalReportPrompt(query, rounds, sources, questions, evidence),

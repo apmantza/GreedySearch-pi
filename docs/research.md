@@ -21,7 +21,8 @@ preset).
 Research mode performs:
 
 1. Query complexity classification when `researchScale` is not explicit.
-2. Action planning with Gemini.
+2. Action planning with Gemini. The first search is always the question itself,
+   so a run with room for one skips this.
 3. Fast all-engine child searches using the configured engine list.
 4. Direct URL fetches when useful.
 5. Source ranking, dedupe, and source-content fetching.
@@ -29,8 +30,12 @@ Research mode performs:
 7. Final cited synthesis.
 8. Citation audit, URL reachability checks, and deterministic floor checks.
 
-Simple questions may take a single-pass path. An explicit `researchScale`
+A simple question is one round with that one search. An explicit `researchScale`
 (expanded to breadth/iterations) always overrides classifier suggestions.
+
+`terminationReason` says why the rounds ended: `quality_threshold` (good enough
+to stop early), `max_rounds`, or `no_novel_actions` (nothing new left to ask).
+Whether the result passes the fixed checks is `floorMet`.
 
 Source IDs are stable canonical-URL identities across rounds: ranking may
 reorder the registry, but it does not renumber an existing `S#`, and new URLs

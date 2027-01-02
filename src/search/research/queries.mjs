@@ -104,8 +104,6 @@ function buildQualityEvaluationPrompt(
 		"Score 0-10 how well it answers the question: primary sources, evidence, limitations and risks, practice, and counter-evidence, each as far as it matters for this question.",
 		"Identify remaining knowledge gaps.",
 		"Propose targeted next actions (search queries or direct URL fetches) that would most improve the research.",
-		"Decide whether to continue or stop.",
-		"terminationReason must be one of: quality_threshold | max_rounds | no_novel_actions | insufficient_evidence.",
 		"",
 		`Original research question: ${originalQuery}`,
 		`Rounds completed: ${JSON.stringify(roundSummaries, null, 2)}`,
@@ -117,8 +115,6 @@ function buildQualityEvaluationPrompt(
 			knowledgeGaps: [
 				"specific gap or missing evidence, clear to someone who has not seen the question",
 			],
-			shouldContinue: true,
-			terminationReason: "quality_threshold",
 			nextActions: [
 				{ type: "search", query: "targeted search query" },
 				{ type: "fetchUrl", url: "https://example.com/primary-source" },
@@ -169,20 +165,10 @@ export async function evaluateResearchQuality(
 			? evaluation.nextActions.slice(0, 5)
 			: [];
 
-		const shouldContinue =
-			typeof evaluation.shouldContinue === "boolean"
-				? evaluation.shouldContinue
-				: score < 8;
-
-		const terminationReason = evaluation.terminationReason || null;
-
 		return {
 			score,
 			knowledgeGaps: gaps,
-			shouldContinue,
 			nextActions,
-			terminationReason:
-				terminationReason || (score >= 8.5 ? "quality_threshold" : null),
 			evaluationError: "",
 		};
 	} catch (error) {
@@ -191,9 +177,7 @@ export async function evaluateResearchQuality(
 			score:
 				qualityHistory.length > 0 ? qualityHistory[qualityHistory.length - 1] : 5,
 			knowledgeGaps: [],
-			shouldContinue: true,
 			nextActions: [],
-			terminationReason: null,
 			evaluationError: error.message,
 		};
 	}

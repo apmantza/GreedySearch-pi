@@ -110,7 +110,7 @@ EOF
 
 Important behavior:
 
-- **Scale-aware research** — When `researchScale` (or the CLI `--breadth`/`--iterations`) is at defaults (user didn't specify them), `classifyResearchComplexity()` runs a fast Gemini call to classify the query as simple/moderate/complex. Simple queries ("what is X") bypass the iterative loop entirely via `runSimpleResearchMode()` in `src/search/simple-research.mjs` — single all-search + fetch + evidence + synthesis, ~70% faster. Moderate queries get adjusted breadth/iterations from the classifier. Complex queries use the full default loop. User-specified `researchScale`/`breadth`/`iterations` always override the classifier. `researchScale` presets live in `src/tool-contract.mjs` (`RESEARCH_SCALE_PRESETS`).
+- **Scale-aware research** — When `researchScale` (or the CLI `--breadth`/`--iterations`) is at defaults (user didn't specify them), `classifyResearchComplexity()` runs a fast Gemini call to classify the query as simple/moderate/complex. Simple queries ("what is X") are one round with one search, the question itself; they take the same steps as any other run, so there is no second path to keep in step. Moderate queries get adjusted breadth/iterations from the classifier. Complex queries use the full default loop. User-specified `researchScale`/`breadth`/`iterations` always override the classifier. `researchScale` presets live in `src/tool-contract.mjs` (`RESEARCH_SCALE_PRESETS`).
 - Research child searches must use `--stdin`; never leak query text in process args.
 - Research child searches are serialized even though fetch actions and other round work can run concurrently. Every search child is an `all` fan-out against the same Chrome; parallel children break foreground-sensitive engines, and one child's visible recovery can kill the Chrome another child is using.
 - Child-search stderr is intentionally filtered in `runFastAllSearch()` so page CSS/HTML cannot flood Pi output. Preserve `PROGRESS:*`, `[greedysearch]`, and extractor diagnostic lines only.
@@ -119,8 +119,8 @@ Important behavior:
 - The open-question ledger is capped at `MAX_OPEN_FOLLOWUPS = 5` per round. Overflow "Discovered gap/follow-up" questions are auto-resolved with evidence rather than carried forward, keeping the floor check (`computeResearchFloor.requiredQuestions`) meaningful.
 - If Gemini under-plans fewer queries than requested breadth, the round runs those. When it plans none at all, `fallbackActions()` has searches that fit any question: keep them free of words that only suit one subject. A round with nothing new to ask ends the run (`no_novel_actions`).
 - Per-round learning failures should be captured in `_research.rounds[].learningError` instead of aborting the whole run.
-- **Provenance sidecar** — `writeResearchBundle()` automatically writes a `provenance.md` alongside the bundle with: date, duration, mode (simple/iterative), rounds, sources consulted/fetched/cited, per-cited-source details, URL reachability results, citation audit pass/fail, floor checks, and overall verification status.
-- **Citation URL reachability** — After citation audit, `checkCitationUrls()` runs HEAD requests against cited URLs (batched, 6s timeout, concurrency 4) to detect dead links. `runCitationUrlCheck()` provides shared orchestration used by both iterative and simple research modes. Results appear in the provenance sidecar and `_citationUrls` return field. Non-HTTP and bot-protected URLs are skipped gracefully. Uses Mozilla-compat User-Agent; timer cleanup and concurrency guards prevent resource leaks.
+- **Provenance sidecar** — `writeResearchBundle()` automatically writes a `provenance.md` alongside the bundle with: date, duration, rounds, sources consulted/fetched/cited, per-cited-source details, URL reachability results, citation audit pass/fail, floor checks, and overall verification status.
+- **Citation URL reachability** — After citation audit, `checkCitationUrls()` runs HEAD requests against cited URLs (batched, 6s timeout, concurrency 4) to detect dead links. `runCitationUrlCheck()` runs it and logs the result. Results appear in the provenance sidecar and `_citationUrls` return field. Non-HTTP and bot-protected URLs are skipped gracefully. Uses Mozilla-compat User-Agent; timer cleanup and concurrency guards prevent resource leaks.
 
 ## Recovery policy
 
@@ -255,7 +255,7 @@ node bin/search.mjs all --inline --stdin --depth research --breadth 1 --iteratio
 What is Lightpanda browser and when should AI agents use it?
 EOF
 
-# Scale-aware: simple query should auto-classify and use fast path
+# Scale-aware: simple query should auto-classify as one round with one search
 node bin/search.mjs all --inline --stdin --depth research --max-sources 3 2>&1 <<'EOF'
 What is Redis
 EOF

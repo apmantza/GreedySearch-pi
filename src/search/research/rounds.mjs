@@ -33,6 +33,13 @@ import { log, progress, sanitizeResearchQuery, uniqueStrings } from "./text.mjs"
 export async function planActions(state, round) {
 	const { query, usedUrls } = state;
 	const isFirst = round.index === 0;
+	const original = {
+		type: "search",
+		query,
+		researchGoal: "Original user query",
+	};
+	// The question itself always comes first. With room for one, that is the plan.
+	if (isFirst && round.breadth === 1) return [original];
 	try {
 		const rawPlan = await runGeminiPrompt(
 			buildResearchActionPrompt(
@@ -46,13 +53,7 @@ export async function planActions(state, round) {
 		);
 		const actions = parseActionPlan(rawPlan, round.breadth);
 		if (!actions.length) throw new Error("the plan had no usable action");
-		if (isFirst) {
-			actions.unshift({
-				type: "search",
-				query,
-				researchGoal: "Original user query",
-			});
-		}
+		if (isFirst) actions.unshift(original);
 		// Normalize GitHub root URLs into specific fetch targets
 		return await normalizeGitHubFetchActions(actions, usedUrls);
 	} catch (error) {
@@ -281,30 +282,21 @@ const strings = (items, limit) =>
 /**
  * Score the research so far. `stopReason` is set when it is good enough to stop:
  * Gemini's score alone is not, the sources must also pass the fixed checks.
+ * The last round has no score, as nothing would be done with it.
  */
 export async function evaluateRound(state, round) {
 	const { options, qualityHistory, qualityThreshold, tracker } = state;
-	progress(`round-${round.number}:evaluating`);
 	tracker.endRound();
-	const isLast = round.number === options.iterations;
-	if (!isLast) tracker.startRound(round.number + 1);
-	const evaluation = isLast
-		? {
-				score: qualityHistory.at(-1) ?? 5,
-				knowledgeGaps: [],
-				shouldContinue: false,
-				nextActions: [],
-				terminationReason: null,
-			}
-		: await evaluateResearchQuality(
-				state.query,
-				state.rounds,
-				state.learnings,
-				state.gaps,
-				qualityHistory,
-			);
-	const { score, shouldContinue, nextActions, terminationReason } = evaluation;
-	const knowledgeGaps = evaluation.knowledgeGaps || [];
+	if (round.number === options.iterations) return { nextActions: [] };
+	progress(`round-${round.number}:evaluating`);
+	tracker.startRound(round.number + 1);
+	const { score, knowledgeGaps, nextActions } = await evaluateResearchQuality(
+		state.query,
+		state.rounds,
+		state.learnings,
+		state.gaps,
+		qualityHistory,
+	);
 	qualityHistory.push(score);
 	state.gaps = uniqueStrings([...state.gaps, ...knowledgeGaps]);
 	updateQuestionLedger(state.questions, {
@@ -324,17 +316,13 @@ export async function evaluateRound(state, round) {
 		requireQuestions: false,
 	});
 	log(
-		`Quality score round ${round.number}: ${score.toFixed(1)} (shouldContinue: ${shouldContinue}, floor: ${floorMet})`,
+		`Quality score round ${round.number}: ${score.toFixed(1)} (floor: ${floorMet})`,
 	);
-	const goodEnough =
-		score >= qualityThreshold &&
-		floorMet &&
-		(!shouldContinue || terminationReason === "quality_threshold");
-	if (!goodEnough) return { nextActions };
+	if (score < qualityThreshold || !floorMet) return { nextActions };
 	log(
 		`Research floor reached (score: ${score.toFixed(1)}). Terminating early.`,
 	);
-	return { nextActions, stopReason: terminationReason || "quality_threshold" };
+	return { nextActions, stopReason: "quality_threshold" };
 }
 
 /**

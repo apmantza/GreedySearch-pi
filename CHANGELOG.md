@@ -46,6 +46,10 @@
 
 ### Fixed
 
+- **Quick research writes a report** (`src/search/research.mjs`) — a simple question got the descriptions of up to three pages, one after the other, as its answer: "Discusses EU policies" for how a heat pump works. Its quality was always 8 and its agreement "supported", whatever was found. It is now an ordinary research run with one search, and takes as long as before. `researchScale: "quick"` no longer asks for a plan it cannot use.
+
+- **Research says why it stopped** — a run that ended on a good score was reported as `max_rounds_floor_unmet` when its report then missed a check. The reason is now `quality_threshold`, `max_rounds` or `no_novel_actions`, and `floorMet` says whether that was enough. The last round has no score, as nothing scores it. `_research.mode` is gone: there is one kind of run.
+
 - **Research fits any question, not only software** (`src/search/research/queries.mjs`) — when Gemini gave no plan, research searched for your question with "GitHub", "benchmarks" or "anti bot detection Cloudflare screenshots" added. Every question was also judged by its benchmarks and production use, and the judge was never told what had been searched for.
 
 - **Research does no empty rounds** (`src/search/research.mjs`) — a round whose searches had all been done before ran all the same, for a minute or two, and counted. It now gets a plan of its own, and when nothing new is left to ask, the run goes on to its report.

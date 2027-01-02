@@ -1,9 +1,5 @@
-// src/search/scale-aware.mjs — Complexity classification and fast-path research
-//
-// Before entering the full iterative loop, classify the query complexity to
-// decide whether the expensive multi-round path is warranted. Simple "what is
-// X" queries get a fast single-pass path; complex/multi-faceted queries get
-// the full iterative treatment (possibly with adjusted breadth/iterations).
+// src/search/scale-aware.mjs — How much research a question needs: how many
+// searches a round, and how many rounds.
 
 import { askForJson, parseStructuredJson } from "./model-json.mjs";
 import { trimText } from "./sources.mjs";
@@ -19,7 +15,8 @@ function clampInt(value, min, max, fallback) {
 
 /**
  * Classify a research query as simple, moderate, or complex.
- * Returns { complexity, reasoning, suggestedBreadth, suggestedIterations, needsAcademicSources }.
+ * Returns { complexity, reasoning, suggestedBreadth, suggestedIterations }.
+ * A simple one is one search in one round.
  */
 export async function classifyResearchComplexity(query) {
 	const prompt = [
@@ -38,7 +35,6 @@ export async function classifyResearchComplexity(query) {
 			reasoning: "narrow factual question",
 			suggestedBreadth: 1,
 			suggestedIterations: 1,
-			needsAcademicSources: false,
 		}),
 		"",
 		"Query: " + query,
@@ -54,22 +50,14 @@ export async function classifyResearchComplexity(query) {
 		)
 			? parsed.complexity
 			: "moderate";
+		const isSimple = complexity === "simple";
 		return {
 			complexity,
 			reasoning: trimText(parsed.reasoning || "", 200),
-			suggestedBreadth: clampInt(
-				parsed.suggestedBreadth,
-				1,
-				5,
-				complexity === "simple" ? 1 : 3,
-			),
-			suggestedIterations: clampInt(
-				parsed.suggestedIterations,
-				1,
-				3,
-				complexity === "simple" ? 1 : 2,
-			),
-			needsAcademicSources: parsed.needsAcademicSources === true,
+			suggestedBreadth: isSimple ? 1 : clampInt(parsed.suggestedBreadth, 1, 5, 3),
+			suggestedIterations: isSimple
+				? 1
+				: clampInt(parsed.suggestedIterations, 1, 3, 2),
 		};
 	} catch (error) {
 		process.stderr.write(
@@ -80,7 +68,6 @@ export async function classifyResearchComplexity(query) {
 			reasoning: "classification failed",
 			suggestedBreadth: 3,
 			suggestedIterations: 2,
-			needsAcademicSources: false,
 		};
 	}
 }

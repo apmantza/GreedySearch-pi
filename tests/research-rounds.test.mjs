@@ -1,5 +1,5 @@
 // The rounds of a research run: what each one asks, and when they end. The real loop, with stand-ins for Gemini, the
-// searches and the page reader.
+// searches and the web.
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { test } from "node:test";
@@ -15,29 +15,30 @@ stub(
 		return { google: { answer: "A", sources: [{ url: (globalThis.site ?? "https://example.com/") + globalThis.searches.length, title: "T" }] } };
 	};`,
 );
-stub("fetch-source.mjs", `export const fetchMultipleSources = async () => []; export const fetchSourceContent = async () => ({});`);
+stub("fetch-source.mjs", `export const fetchMultipleSources = async (sources) => globalThis.pages ? sources.map((s) => ({ ...s, content: "x".repeat(200), contentChars: 200 })) : []; export const fetchSourceContent = async () => ({});`);
+globalThis.fetch = async () => new Response(); // the check for dead links
 const { runResearchMode } = await copy.load("src", "search", "research.mjs");
 
 const QUESTION = "Does creatine harm the kidneys?";
-const KINDS = { plan: "You are planning", learn: "two combined research tasks", judge: "evaluating the quality" };
+const KINDS = { size: "complexity classifier", plan: "You are planning", learn: "two combined research tasks", judge: "evaluating the quality" };
 
 /** Runs research with Gemini's answers by kind of prompt: an object, or a function of how often it was asked. */
-async function research(answers, iterations = 2) {
-	const asked = { plan: [], learn: [], judge: [] };
+async function research(answers, size = { breadth: 2, iterations: 2 }) {
+	const asked = { size: [], plan: [], learn: [], judge: [] };
 	globalThis.searches = [];
 	globalThis.gemini = (prompt) => {
 		const kind = Object.keys(KINDS).find((name) => prompt.includes(KINDS[name]));
-		if (!kind) return { answer: "Report [S1]" };
+		if (!kind) return answers.report ?? { answer: "Report [S1]", claims: ["Report [S1]"] };
 		asked[kind].push(prompt);
 		const answer = answers[kind];
 		return (typeof answer === "function" ? answer(asked[kind].length) : answer) ?? {};
 	};
-	const result = await runResearchMode({ query: QUESTION, breadth: 2, iterations, maxSources: 3, writeBundle: false });
+	const result = await runResearchMode({ query: QUESTION, ...size, writeBundle: false });
 	const { rounds, terminationReason } = result._research.manifest;
-	return { asked, rounds, terminationReason, searches: globalThis.searches };
+	return { result, asked, rounds, terminationReason, searches: globalThis.searches };
 }
 const plan = (...queries) => ({ actions: queries.map((query) => ({ type: "search", query })) });
-const goOn = { score: 3, shouldContinue: true };
+const goOn = { score: 3 };
 
 // Recurrence: the searches for when Gemini has no plan were written for one question, about a headless browser. All
 // others were asked about with "anti bot detection Cloudflare screenshots" and "GitHub" too.
@@ -69,7 +70,7 @@ test("follow-ups that repeat earlier searches: the round gets a plan of its own"
 test("nothing new left to ask: ends there, and counts the rounds that were", async () => {
 	const { asked, rounds, terminationReason } = await research(
 		{ plan: plan("creatine trials"), learn: { followUpQueries: ["creatine trials"] }, judge: goOn },
-		3,
+		{ breadth: 2, iterations: 3 },
 	);
 	assert.deepEqual([rounds, terminationReason, asked.learn.length], [1, "no_novel_actions", 1]);
 });
@@ -79,4 +80,37 @@ test("a paper to read is no plan: the round is planned all the same", async () =
 		() => delete globalThis.site,
 	);
 	assert.equal(asked.plan.length, 2);
+});
+
+// Recurrence: simple questions had a research run of their own. Its report was the sources' summaries one after the
+// other ("Discusses EU policies" for how a heat pump works), always scored 8 and "supported".
+test("a simple question: one search, and a report with nothing made up around it", async () => {
+	const { result, asked, searches } = await research(
+		{ size: { complexity: "simple", suggestedBreadth: 3, suggestedIterations: 2 }, learn: { learnings: ["L"] } },
+		{},
+	);
+	assert.deepEqual(searches, [QUESTION]);
+	assert.deepEqual([asked.size, asked.plan, asked.learn, asked.judge].map((prompts) => prompts.length), [1, 0, 1, 0]);
+	assert.equal(result._synthesis.answer, "Report [S1]");
+	assert.deepEqual(result._research.qualityHistory, []);
+	assert.equal(result._research.maxSources, 5);
+});
+
+// Recurrence: a run that ended early on a good score was reported as "max_rounds_floor_unmet".
+test("rounds end early on a good score with pages read, and that is the reason given", async () => {
+	const run = async (score, pages) => {
+		globalThis.site = "https://arxiv.org/abs/2401.0000";
+		globalThis.pages = pages;
+		const { result, terminationReason } = await research({
+			plan: (time) => plan(["creatine trials", "dialysis patients"][time - 1]),
+			judge: { score },
+			report: { answer: "No such source [S9]", claims: ["No such source [S9]"] },
+		});
+		delete globalThis.site;
+		delete globalThis.pages;
+		return [terminationReason, result._research.qualityHistory, result._research.floor.floorMet];
+	};
+	assert.deepEqual(await run(9, true), ["quality_threshold", [9], false]);
+	assert.deepEqual(await run(8, true), ["max_rounds", [8], false]);
+	assert.deepEqual(await run(9, false), ["max_rounds", [9], false]);
 });

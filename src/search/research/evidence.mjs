@@ -55,109 +55,7 @@ function normalizeEvidenceExtractions(payload, fetchedSources) {
 		.filter((item) => item.sourceId || item.url || item.summary || item.evidence);
 }
 
-function buildEvidenceExtractionPrompt(
-	originalQuery,
-	questions,
-	fetchedSources,
-	alreadyExtracted = new Set(),
-) {
-	const openQuestions = (questions || [])
-		.filter((q) => q.status !== "closed")
-		.slice(0, 12)
-		.map((q) => ({ id: q.id, question: q.question }));
-	const sourceSnippets = (fetchedSources || [])
-		.filter((source) => source?.content || source?.snippet)
-		.filter((source) => !alreadyExtracted.has(sourceKey(source)))
-		.slice(0, 6)
-		.map((source, index) => ({
-			id: source.id || `F${index + 1}`,
-			title: source.title || "",
-			url: source.finalUrl || source.url || source.canonicalUrl || "",
-			content: trimText(source.content || source.snippet || "", 5000),
-		}));
-
-	return [
-		"You are doing goal-based evidence extraction for an iterative research run.",
-		"For each source, extract only information that helps answer the open questions.",
-		"Use original wording/details where useful. Do not invent answers; leave questions open if evidence is insufficient.",
-		"If a source answers one or more tracked questions, identify those question IDs explicitly.",
-		"Also propose genuinely new sub-questions discovered from the evidence.",
-		"",
-		`Original research question: ${originalQuery}`,
-		`Open question ledger: ${JSON.stringify(openQuestions, null, 2)}`,
-		`Fetched sources: ${JSON.stringify(sourceSnippets, null, 2)}`,
-		"",
-		askForJson({
-			extractions: [
-				{
-					sourceId: "S1",
-					url: "https://example.com/source",
-					rational: "why this source matters for the goal",
-					evidence:
-						"specific quoted/paraphrased evidence with numbers, dates, caveats",
-					summary: "concise contribution to the research question",
-					answers: [
-						{
-							id: "Q1",
-							evidence: "brief evidence that closes the question",
-						},
-					],
-					newQuestions: ["new sub-question raised by this source"],
-				},
-			],
-		}),
-	].join("\n");
-}
-
-/**
- * Single-pass evidence extraction (used by the non-iterative "simple"
- * research mode in simple-research.mjs, which has no separate learning
- * phase to merge this with). The iterative round flow in runResearchMode
- * uses the merged extractEvidenceAndLearnings below instead.
- */
-export async function extractEvidenceFromSources({
-	query,
-	questions,
-	fetchedSources,
-	extractedSourceKeys,
-}) {
-	const pending = (fetchedSources || []).filter(
-		(source) =>
-			(source?.content || source?.snippet) &&
-			!extractedSourceKeys.has(sourceKey(source)),
-	);
-	if (pending.length === 0) return { evidence: [], error: "" };
-	try {
-		const raw = await runGeminiPrompt(
-			buildEvidenceExtractionPrompt(
-				query,
-				questions,
-				pending,
-				extractedSourceKeys,
-			),
-			{ timeoutMs: 120000 },
-		);
-		const parsed = parseGeminiJson(raw, { extractions: [] });
-		const evidence = normalizeEvidenceExtractions(parsed, pending);
-		for (const source of pending) {
-			const key = sourceKey(source);
-			if (key) extractedSourceKeys.add(key);
-		}
-		return { evidence, error: "" };
-	} catch (error) {
-		return { evidence: [], error: error.message || String(error) };
-	}
-}
-
-/**
- * Merged evidence-extraction + learning-extraction prompt. Combines the two
- * prior sequential Gemini prompts (goal-based per-source evidence extraction
- * and compact round-learning extraction) into a single request/response so
- * an iterative research round only needs one browser round-trip for both,
- * instead of two. Field semantics/formats are unchanged from the two
- * originals; only source-snippet context is shared between the two "tasks"
- * embedded in the same prompt.
- */
+/** One prompt for both the evidence in each source and what the round taught: each takes a page visit. */
 function buildEvidenceAndLearningPrompt(
 	originalQuery,
 	questions,
@@ -313,10 +211,7 @@ function buildEvidenceAndLearningPrompt(
 
 /**
  * Run the merged evidence + learning extraction prompt once per round and
- * split the parsed result back into the two shapes downstream code expects:
- * an evidence-extraction result ({ evidence, error }) and a learning
- * payload/error pair, matching what `extractEvidenceFromSources` and the
- * old standalone learning-extraction call used to return separately.
+ * split the result into the evidence and the learnings, each with its error.
  */
 export async function extractEvidenceAndLearnings({
 	query,

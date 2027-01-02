@@ -34,7 +34,6 @@ import {
 } from "./research/rounds.mjs";
 import { log, progress } from "./research/text.mjs";
 import { classifyResearchComplexity } from "./scale-aware.mjs";
-import { runSimpleResearchMode } from "./simple-research.mjs";
 
 export async function runResearchMode({
 	query,
@@ -46,28 +45,14 @@ export async function runResearchMode({
 	writeBundle = process.env.GREEDY_RESEARCH_BUNDLE !== "0",
 	researchOutDir = null,
 } = {}) {
-	const options = clampResearchOptions({ breadth, iterations, maxSources });
-
-	// Unless the caller chose a size, the question decides it: a simple one skips
-	// the rounds (~70% faster), any other sets how many there are.
+	// Unless the caller chose a size, the question decides it.
 	if (breadth == null && iterations == null) {
-		const size = await classify(query);
-		if (size?.complexity === "simple") {
-			log("Simple query detected — using fast single-pass path");
-			return runSimpleResearchMode({
-				query,
-				locale,
-				maxSources: Math.min(maxSources ?? 5, 5),
-				qualityThreshold,
-				writeBundle,
-				researchOutDir,
-			});
-		}
-		if (size) {
-			options.breadth = size.suggestedBreadth;
-			options.iterations = size.suggestedIterations;
-		}
+		const size = await classifyResearchComplexity(query);
+		log(`Complexity: ${size.complexity} (${size.reasoning})`);
+		breadth = size.suggestedBreadth;
+		iterations = size.suggestedIterations;
 	}
+	const options = clampResearchOptions({ breadth, iterations, maxSources });
 
 	const state = createState({
 		query,
@@ -90,17 +75,6 @@ export async function runResearchMode({
 	progress("done");
 	state.tracker.finish();
 	return toResult(state, synthesis, checks, bundle, files);
-}
-
-async function classify(query) {
-	try {
-		const size = await classifyResearchComplexity(query);
-		log(`Complexity: ${size.complexity} (${size.reasoning})`);
-		return size;
-	} catch (error) {
-		log(`Scale classification failed, using defaults: ${error.message}`);
-		return null;
-	}
 }
 
 /** What a run knows so far. The steps in ./research/rounds.mjs add to it. */
@@ -177,16 +151,10 @@ async function checkReport(state, synthesis, stopReason) {
 		gaps: state.gaps,
 		questions: state.questions,
 		rounds: state.rounds,
-		qualityScore: state.qualityHistory.at(-1) || 0,
+		qualityScore: state.qualityHistory.at(-1) ?? null,
 		qualityThreshold: state.qualityThreshold,
 		maxSources: state.options.maxSources,
 	});
-	let terminationReason = stopReason;
-	if (floor.floorMet && stopReason === "max_rounds") {
-		terminationReason = "done_floor_met";
-	} else if (!floor.floorMet && stopReason === "quality_threshold") {
-		terminationReason = "max_rounds_floor_unmet";
-	}
 	const manifest = {
 		startedAt: new Date(state.startMs).toISOString(),
 		finishedAt: new Date(finishedMs).toISOString(),
@@ -199,7 +167,8 @@ async function checkReport(state, synthesis, stopReason) {
 		fetches: state.counts.fetches,
 		sourcesFetched: readable(state.fetched).length,
 		engineFailures: state.engineFailures,
-		terminationReason,
+		// Why it ended; whether that was enough is floorMet.
+		terminationReason: stopReason,
 		floorMet: floor.floorMet,
 	};
 	return { citationAudit, citationUrls, floor, manifest };
@@ -244,7 +213,6 @@ function toResult(state, synthesis, checks, bundle, files) {
 	return {
 		query: state.query,
 		_research: {
-			mode: "iterative",
 			breadth: options.breadth,
 			iterations: options.iterations,
 			maxSources: options.maxSources,
