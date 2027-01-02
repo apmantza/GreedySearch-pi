@@ -29,8 +29,9 @@ this file adds only what is specific to this repository and wins on conflict.
 
 - Never run `node bin/cdp.mjs` yourself: unless `CDP_PROFILE_DIR` names GreedySearch's
   profile, it can connect to the user's normal Chrome. Use `bin/cdp-greedy.mjs`.
-- Chrome is found, started and stopped in `src/search/launcher.mjs` only. Never stop or
-  search with something else on port 9222.
+- Chrome is started and stopped in `src/search/launcher.mjs` only, and its profile is never
+  the user's: `src/search/profile.mjs`. Never stop or search with something else on port
+  9222.
 
 **Questions are private.**
 

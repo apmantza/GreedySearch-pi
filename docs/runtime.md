@@ -4,8 +4,19 @@ GreedySearch has a Chrome of its own, and never touches your normal one. It is
 invisible unless you ask for a window or a challenge needs you.
 
 - Port: `9222`. When another program uses it, searches say so and leave it alone.
-- Profile, with your sign-ins: `greedysearch-chrome-profile` in the system's temporary
-  folder.
+- Profile, with your sign-ins: a folder `greedysearch-chrome-profile`. It takes a few
+  hundred MB. To remove it and sign out everywhere, stop Chrome (`/greedy-kill`) and
+  delete that folder.
+
+  | System | It is in |
+  | --- | --- |
+  | Linux | `~/.local/share` |
+  | Linux, Chromium from a snap | `~/snap/chromium/common` |
+  | macOS | `~/Library/Application Support` |
+  | Windows | `%USERPROFILE%\AppData\Local` |
+
+  Up to version 3.0.0 it was in the system's temporary folder. The first start of a later
+  version moves it, with your sign-ins.
 
 Who is asked, and who combines the answers, is set in
 [`~/.pi/greedyconfig`](usage.md#engines).
@@ -27,6 +38,9 @@ Who is asked, and who combines the answers, is set in
   a challenge in the window it opened; default 2 minutes, or less when the time
   limit is near.
 - `GREEDY_SEARCH_LOCALE` — default result language; default `en`.
+- `GREEDY_SEARCH_PROFILE_DIR` — an absolute path: the folder to keep
+  `greedysearch-chrome-profile` in, when the home folder can't be written to, as in some
+  containers. Set the same one everywhere you use GreedySearch.
 - `CHROME_PATH` — Chrome/Chromium executable path; auto-detected by default.
 
 ## One search at a time

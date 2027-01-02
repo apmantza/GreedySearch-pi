@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { after, before, describe, test } from "node:test";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, beforeEach, describe, test } from "node:test";
 import { alive, ended, projectCopy } from "./helpers.mjs";
 
 const PORT = 9229;
@@ -59,7 +60,7 @@ describe("the Chrome commands", { skip: process.platform === "win32" }, () => {
 	const pidFile = copy.path("greedysearch-chrome.pid");
 	const chromes = new Set();
 
-	const run = (command, { as = chrome, visible, node = "", tmp = copy.path(), env = {} } = {}) => {
+	const run = (command, { as = chrome, visible, node = "", tmp = copy.path(), home = copy.path("home"), env = {} } = {}) => {
 		const [name, ...args] = command.split(" ");
 		const { status, stdout, stderr } = spawnSync(process.execPath, [copy.path("bin", `${name}.mjs`), ...args], {
 			encoding: "utf8",
@@ -69,6 +70,8 @@ describe("the Chrome commands", { skip: process.platform === "win32" }, () => {
 				CHROME_PATH: as,
 				CLOSED_PROPERLY: closed,
 				TMPDIR: tmp,
+				HOME: home,
+				GREEDY_SEARCH_PROFILE_DIR: "",
 				GREEDY_SEARCH_VISIBLE: visible ? "1" : "",
 				NODE_OPTIONS: node,
 				...env,
@@ -223,10 +226,106 @@ describe("the Chrome commands", { skip: process.platform === "win32" }, () => {
 	test("a Chrome of ours that was started with another temp folder is used, and can be stopped", async () => {
 		await reset();
 		const { pid } = run("launch --headless");
-		mkdirSync(copy.path("elsewhere", "greedysearch-chrome-profile"), { recursive: true });
 		const tmp = copy.path("elsewhere");
+		mkdirSync(tmp);
 		assert.match(run("launch --headless", { tmp }).said, new RegExp(`already running \\(pid ${pid}\\)`));
 		assert.match(run("launch --kill", { tmp }).said, new RegExp(`Stopped Chrome \\(pid ${pid}\\)`));
+	});
+
+	const profileOf = (pid) =>
+		spawnSync("ps", ["-ww", "-p", String(pid), "-o", "args="], { encoding: "utf8" }).stdout.match(/--user-data-dir=(.*?) --/)?.[1];
+
+	// Recurrence: the profile was in the temporary folder, and its sign-ins went with it at a restart.
+	describe("the profile of version 3.0.0, in the temporary folder", () => {
+		const old = copy.path("greedysearch-chrome-profile");
+		const has = (...parts) => existsSync(join(...parts));
+		const make = (...dirs) => {
+			for (const dir of dirs) {
+				mkdirSync(join(dir, "Default", "Cache"), { recursive: true });
+				writeFileSync(join(dir, "Default", "Cookies"), `of ${dir}`);
+				symlinkSync("host-1", join(dir, "SingletonLock"));
+			}
+		};
+		const cookies = (profile) => readFileSync(join(profile, "Default", "Cookies"), "utf8");
+		beforeEach(async () => {
+			await reset();
+			rmSync(old, { recursive: true, force: true });
+		});
+
+		test("moves to the home folder, without its cache and locks", () => {
+			make(old);
+			const home = copy.path("moved");
+			const { pid, said } = run("launch --headless", { home });
+			const profile = profileOf(pid);
+			assert.ok(profile?.startsWith(home), said);
+			assert.equal(cookies(profile), `of ${old}`);
+			assert.ok(!has(profile, "Default", "Cache") && !has(old));
+			assert.throws(() => lstatSync(join(profile, "SingletonLock")));
+		});
+
+		test("does not replace one that is there", () => {
+			const home = copy.path("kept");
+			const profile = profileOf(run("launch --headless", { home }).pid);
+			make(old, profile);
+			run("launch --kill", { home });
+			const { status, said } = run("launch --headless", { home });
+			assert.equal(status, 0, said);
+			assert.equal(cookies(profile), `of ${profile}`);
+			assert.ok(has(old));
+		});
+
+		// On a machine that others use too, anybody can put a folder in /tmp.
+		test("is not taken over when it is somebody else's", () => {
+			make(old);
+			const node = "--import=data:text/javascript,const{getuid}=process;process.getuid=()=>getuid()+1";
+			const { pid, said } = run("launch --headless", { home: copy.path("other"), node });
+			assert.ok(alive(pid), said);
+			assert.ok(!has(profileOf(pid), "Default") && has(old));
+		});
+
+		test("is stopped first when its Chrome still runs", async () => {
+			make(old);
+			const before = spawn(chrome, [`--remote-debugging-port=${PORT}`, `--user-data-dir=${old}`, "--headless=new", "about:blank"], {
+				env: { ...process.env, CLOSED_PROPERLY: closed },
+			});
+			chromes.add(before.pid);
+			while (!(await fetch(`http://localhost:${PORT}/json/version`).catch(() => null))) await new Promise((r) => setTimeout(r, 50));
+			// Not run(): it blocks this process, which has to take note that its child ended.
+			const launcher = spawn(process.execPath, [copy.path("bin", "launch.mjs"), "--headless"], {
+				env: { ...process.env, CHROME_PATH: chrome, CLOSED_PROPERLY: closed, TMPDIR: copy.path(), HOME: copy.path("upgraded"), GREEDY_SEARCH_PROFILE_DIR: "" },
+			});
+			await once(launcher, "exit");
+			const pid = Number(readFileSync(pidFile, "utf8"));
+			chromes.add(pid);
+			assert.ok(has(closed), "it was not asked to close");
+			assert.ok(!alive(before.pid), "it still runs");
+			assert.equal(cookies(profileOf(pid)), `of ${old}`);
+		});
+
+		test("stays whole when it can't be moved, and is moved the next time", () => {
+			make(old);
+			const home = copy.path("full");
+			const node = `--import=data:text/javascript,${encodeURIComponent('import f from"node:fs";import{syncBuiltinESMExports as s}from"node:module";f.cpSync=()=>{throw new Error("disk full")};s()')}`;
+			const { status, said } = run("launch --headless", { home, node });
+			assert.equal(status, 1);
+			assert.match(said, /Could not move the Chrome profile.*disk full/);
+			assert.equal(cookies(old), `of ${old}`);
+			assert.equal(cookies(profileOf(run("launch --headless", { home }).pid)), `of ${old}`);
+		});
+	});
+
+	test("GREEDY_SEARCH_PROFILE_DIR says where the profile's folder is", async () => {
+		await reset();
+		const { pid } = run("launch --headless", { env: { GREEDY_SEARCH_PROFILE_DIR: copy.path("set") } });
+		assert.equal(profileOf(pid), copy.path("set", "greedysearch-chrome-profile"));
+		assert.equal(statSync(profileOf(pid)).mode & 0o777, 0o700, "others can read the sign-ins");
+	});
+	test("a folder for it that can't be made is an error that says what to do", async () => {
+		await reset();
+		writeFileSync(copy.path("a-file"), "");
+		const { status, said } = run("launch --headless", { env: { GREEDY_SEARCH_PROFILE_DIR: copy.path("a-file") } });
+		assert.equal(status, 1);
+		assert.match(said, /Set GREEDY_SEARCH_PROFILE_DIR to a folder that can be written to/);
 	});
 
 	// Recurrence: 0 is documented as "never", and counted as not set.

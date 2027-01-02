@@ -12,13 +12,12 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PROFILE_DIR } from "../src/search/profile.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, "..");
-const PROFILE_DIR = join(tmpdir(), "greedysearch-chrome-profile");
 const args = new Set(process.argv.slice(2));
 const visible = args.has("--visible");
 const jsonOutput = args.has("--json");

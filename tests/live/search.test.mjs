@@ -5,9 +5,12 @@ import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import { profileHome } from "../../src/search/profile.mjs";
 import { ROOT, tempDir } from "../helpers.mjs";
 
-/** Runs the CLI with settings of its own, so that the user's ~/.pi/greedyconfig is neither read nor changed. */
+const GREEDY_SEARCH_PROFILE_DIR = profileHome();
+
+/** Runs the CLI with settings of its own, so that the user's ~/.pi/greedyconfig is neither read nor changed. The sign-ins are the user's. */
 function search(args, { query, settings = {}, minutes = 2 } = {}) {
 	const home = tempDir();
 	mkdirSync(join(home, ".pi"));
@@ -18,7 +21,7 @@ function search(args, { query, settings = {}, minutes = 2 } = {}) {
 			[join(ROOT, "bin", "search.mjs"), ...args],
 			{
 				cwd: ROOT,
-				env: { ...process.env, HOME: home, USERPROFILE: home },
+				env: { ...process.env, HOME: home, USERPROFILE: home, GREEDY_SEARCH_PROFILE_DIR },
 				timeout: minutes * 60_000,
 				maxBuffer: 1 << 26,
 			},
