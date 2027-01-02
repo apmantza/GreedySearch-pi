@@ -37,6 +37,40 @@ The real engines, in GreedySearch's own Chrome. Takes several minutes, and uses 
 npm run test:live
 ```
 
+Does every engine still answer? One question to each, about a minute:
+
+```bash
+npm run check:engines
+npm run check:engines -- google gemini
+```
+
+It ends with 1 when an engine fails, and says why: a changed page, a wrong
+answer, missing sources, or a sign-in that is wanted. It uses the same Chrome
+profile as searches, waits its turn among them, and never opens a window. Run it
+on your own machine, as the engines mostly block GitHub's servers.
+
+To be told when one breaks, on Linux, save these in `~/.config/systemd/user/`,
+with the paths of your checkout and of `node` (`which node`):
+
+```ini
+# greedysearch-check.service
+[Service]
+Type=oneshot
+WorkingDirectory=/path/to/GreedySearch-pi
+ExecStart=/bin/sh -c 'out=$(/path/to/node scripts/check-engines.mjs) || notify-send "GreedySearch: an engine failed" "$(echo "$out" | grep -v ^ok)"; echo "$out"'
+
+# greedysearch-check.timer
+[Timer]
+OnCalendar=Mon 10:00
+Persistent=true
+[Install]
+WantedBy=timers.target
+```
+
+Then `systemctl --user enable --now greedysearch-check.timer`. A Monday missed
+while the machine was off is made up for. `journalctl --user -u greedysearch-check`
+shows the past results.
+
 Jiti load check:
 
 ```bash

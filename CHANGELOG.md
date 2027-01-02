@@ -4,6 +4,8 @@
 
 ### Added
 
+- **A check that every engine still answers** (`scripts/check-engines.mjs`, `npm run check:engines`) — asks each one the same question, and says which gave a wrong answer, no sources, or an error. `docs/development.md` shows how to run it every week and get a notification when one fails.
+
 - **A native Pi Roam plugin** (`roam/`, `src/search-bin.mjs`, `scripts/test-pi-roam-plugin.mjs`) — this package is now also a Pi Roam plugin: agents get `greedysearch__tools__search` in code mode, each workspace has its own switch, default locale and visible/headless setting, and calls show as cards in the transcript. Needs Pi Roam 1.12 or newer; see `roam/README.md`. Results carry `ok`, which is false with the reason in `error` when no engine answered. Searches may take 5 minutes (`GREEDY_SEARCH_TIMEOUT_MS`), keep their files in the session's own folder, and stop with their extractors when the run is cancelled. `npm run test:pi-roam` checks the packed plugin in a real Pi Roam (Node 26.15.1+), in CI too; `-- --live` adds a real search. The package now has an `exports` map, so deep imports by package name other than `./roam/contract.ts` and `./search-bin` no longer resolve.
 
 ### Changed

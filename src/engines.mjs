@@ -18,6 +18,7 @@
  * @property {boolean} [inCouncil] - asked by "all", unless ~/.pi/greedyconfig says otherwise
  * @property {boolean} [retryVisible] - asked again in a visible Chrome when it is blocked in a headless one
  * @property {boolean} [canSynthesize] - can combine the answers
+ * @property {boolean} [citesSources] - always gives its sources, so an answer without them means that its page changed
  * @property {boolean} [opensBlank] - its tab starts empty, so that the stealth script is in place before the page is
  */
 
@@ -32,6 +33,7 @@ export const ENGINES = {
 		fastTimeLimitMs: 35_000,
 		inCouncil: true,
 		retryVisible: true,
+		citesSources: true,
 		opensBlank: true,
 	},
 	// No visible retry, by the maintainer's choice (issue #9).
@@ -43,6 +45,7 @@ export const ENGINES = {
 		timeLimitMs: 70_000,
 		fastTimeLimitMs: 35_000,
 		inCouncil: true,
+		citesSources: true,
 	},
 	// A long answer can take about 40s to write, after about 10s to open the page and ask.
 	chatgpt: {
@@ -75,6 +78,7 @@ export const ENGINES = {
 		timeLimitMs: 70_000,
 		fastTimeLimitMs: 35_000,
 		retryVisible: true,
+		citesSources: true,
 	},
 };
 
