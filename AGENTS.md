@@ -219,6 +219,12 @@ node scripts/stealth-check.mjs --json  # machine-readable output
 
 Baseline is auto-saved on first normal run to `~/.greedysearch/stealth-baseline.json`.
 
+Does every engine still answer (about a minute; can run on a schedule, see `docs/development.md`):
+
+```bash
+npm run check:engines
+```
+
 Live check of every engine, synthesis and research (several minutes, GreedySearch's own Chrome):
 
 ```bash
@@ -356,7 +362,7 @@ Never match on English text (`innerText.includes("Sign in")`). Use:
 
 ### 5. Give it a row in `src/engines.mjs`
 
-That table is the only list of engines: names, extractor, start page, time limits, whether `all` asks it (`inCouncil`), whether it is asked again in a visible Chrome when blocked (`retryVisible`), and whether it can combine the answers (`canSynthesize`). The tool's parameters, results and description, the CLI, progress lines and retries read it. It is loaded in the host's process, so it must import nothing and do nothing when loaded.
+That table is the only list of engines: names, extractor, start page, time limits, whether `all` asks it (`inCouncil`), whether it is asked again in a visible Chrome when blocked (`retryVisible`), whether its answers always have sources (`citesSources`), and whether it can combine the answers (`canSynthesize`). The tool's parameters, results and description, the CLI, progress lines and retries read it. It is loaded in the host's process, so it must import nothing and do nothing when loaded.
 
 ### 6. Headless fast-fail for anti-bot
 
