@@ -8,6 +8,14 @@
 
 ### Fixed
 
+## [3.0.1] — 2027-01-02
+
+### Changed
+
+- **More npm keywords** (`package.json`) — the same words as on GitHub.
+
+### Fixed
+
 - **Sign-ins stay when the computer restarts** (`src/search/profile.mjs`) — GreedySearch's Chrome had its profile in the temporary folder. It is now in your home folder, where the next start moves the one you have. `docs/runtime.md` says where, and `GREEDY_SEARCH_PROFILE_DIR` sets another place. Chrome's page cache there is limited to 50 MB.
 
 ## [3.0.0] — 2027-01-02
