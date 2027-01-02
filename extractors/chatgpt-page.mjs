@@ -63,3 +63,51 @@ new Promise((resolve) => {
 	_poll();
 })
 `;
+
+const menuButton = (icon) =>
+	`answer?.querySelector('use[href="#lightweight-conversation-${icon}"]')?.closest('button')`;
+
+/**
+ * Opens the menu under the answer. Resolves with where its sources entry is, as
+ * "x,y", or with "" when the answer has none. That entry needs a real mouse
+ * click: it ignores one from the page (seen 2027-01-02).
+ */
+export const OPEN_ANSWER_MENU = `(async () => {
+	const answer = ${ANONYMOUS_ANSWER};
+	const entry = ${menuButton("sources")};
+	if (!entry) return '';
+	const more = ${menuButton("more")};
+	// In the middle of the page, where the box for the next question does not cover it.
+	more?.scrollIntoView({ block: 'center' });
+	// Just after the answer is written, the button is there but does nothing yet.
+	const deadline = Date.now() + 3000;
+	while (Date.now() < deadline) {
+		more?.click();
+		await new Promise((r) => setTimeout(r, 300));
+		const { x, y, width, height } = entry.getBoundingClientRect();
+		if (width) return [x + width / 2, y + height / 2].join();
+	}
+	return '';
+})()`;
+
+/**
+ * Resolves with the answer's sources as JSON: those in the panel that the menu's
+ * entry opens, waiting at most timeoutMs for it, then the links in the answer.
+ */
+export const readSources = (timeoutMs) => String.raw`(async () => {
+	const inPanel = () => [...document.querySelectorAll('[data-assistant-sources-dialog] a[href]')];
+	const deadline = Date.now() + ${timeoutMs};
+	while (!inPanel().length && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+	const textOf = (el) => (el?.textContent || '').replace(/\s+/g, ' ').trim();
+	// The site's name and the page's title, in either order: the longer one says more.
+	const titleOf = (a) => {
+		const strong = a.querySelector('strong');
+		const [one, other] = [textOf(strong?.previousElementSibling), textOf(strong)];
+		return (one.length > other.length ? one : other) || textOf(a);
+	};
+	const answer = ${ANONYMOUS_ANSWER};
+	return JSON.stringify([
+		...inPanel().map((a) => ({ title: titleOf(a), url: a.href })),
+		...[...(answer?.querySelectorAll('a[href]') || [])].map((a) => ({ title: textOf(a), url: a.href })),
+	]);
+})()`;

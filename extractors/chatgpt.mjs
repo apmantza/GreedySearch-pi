@@ -9,7 +9,12 @@
 // Output (stdout): JSON { answer, sources, query, url }
 // Errors go to stderr only — stdout is always clean JSON for piping.
 
-import { ANONYMOUS_ANSWER, waitForAnonymousAnswer } from "./chatgpt-page.mjs";
+import {
+	ANONYMOUS_ANSWER,
+	OPEN_ANSWER_MENU,
+	readSources,
+	waitForAnonymousAnswer,
+} from "./chatgpt-page.mjs";
 import {
 	buildEnvelope,
 	cdp,
@@ -25,6 +30,7 @@ import {
 	parseSourcesFromMarkdown,
 	parseSourcesFromMarkdownRefStyle,
 	prepareArgs,
+	uniqueSources,
 	validateQuery,
 	waitForSelector,
 	waitForStreamComplete,
@@ -222,8 +228,7 @@ async function waitForAnonymousResponse(tab, timeoutMs = 50000) {
  * Strategy: read the last `li[data-message-role="assistant"]` turn
  * (legacy fallback: last `[data-message-author-role="assistant"]`). The
  * turn's innerText is exactly the answer — the footer ("ChatGPT is AI and
- * can make mistakes.") lives outside the turn element. Returns an empty
- * sources array (anonymous chat doesn't expose citation links).
+ * can make mistakes.") lives outside the turn element.
  */
 async function extractAnswerAnonymous(tab) {
 	const raw = await cdp([
@@ -231,15 +236,31 @@ async function extractAnswerAnonymous(tab) {
 		tab,
 		`(() => {
 			const el = (${ANONYMOUS_ANSWER});
-			if (!el) return JSON.stringify({ answer: '', sources: [], skipped: 'no-assistant-turn' });
+			if (!el) return JSON.stringify({ answer: '', skipped: 'no-assistant-turn' });
 			const answer = (el.innerText || '').trim();
-			return JSON.stringify({ answer, sources: [], skipped: answer ? null : 'empty' });
+			return JSON.stringify({ answer, skipped: answer ? null : 'empty' });
 		})()`,
 	]);
 	try {
 		return JSON.parse(raw);
 	} catch {
-		return { answer: "", sources: [], skipped: "parse-error" };
+		return { answer: "", skipped: "parse-error" };
+	}
+}
+
+/** The sources of a signed-out answer. Never throws: the answer counts without them. */
+async function readAnonymousSources(tab) {
+	try {
+		// Another engine's tab may be in front by now, and a hidden page gets no clicks.
+		await bringToFront(tab);
+		const entry = await cdp(["eval", tab, OPEN_ANSWER_MENU], 5000);
+		if (entry) await cdp(["clickxy", tab, ...entry.split(",")], 5000);
+		return uniqueSources(
+			JSON.parse(await cdp(["eval", tab, readSources(entry ? 3000 : 0)], 8000)),
+		);
+	} catch (error) {
+		console.error(`[chatgpt] could not read the sources: ${error.message}`);
+		return [];
 	}
 }
 
@@ -468,15 +489,11 @@ async function extractAnswer(tab, env) {
 	// (DOM fallback preserves sources even when native clipboard copy fails).
 	const sourcesInline = parseSourcesFromMarkdown(answer);
 	const sourcesRef = parseSourcesFromMarkdownRefStyle(answer);
-	const sourceMap = new Map();
-	for (const s of [
+	const sources = uniqueSources([
 		...(domFallback?.sources || []),
 		...sourcesRef,
 		...sourcesInline,
-	]) {
-		if (s?.url && !sourceMap.has(s.url)) sourceMap.set(s.url, s);
-	}
-	const sources = Array.from(sourceMap.values()).slice(0, 10);
+	]);
 
 	return { answer: answer.trim(), sources };
 }
@@ -610,7 +627,6 @@ async function main() {
 			const extracted = await extractAnswerAnonymous(tab);
 			env.fallbackUsed = extracted.answer ? "anonymous-dom" : null;
 			answer = extracted.answer;
-			sources = extracted.sources || [];
 			if (!answer) {
 				env.blockedBy = "no-response";
 				env.skipped = extracted.skipped || null;
@@ -618,6 +634,8 @@ async function main() {
 					"ChatGPT anonymous response did not render — assistant text never appeared",
 				);
 			}
+			logStage(env, "sources", startTime);
+			sources = await readAnonymousSources(tab);
 		} else {
 			// ----- Signed-in /c/<uuid> flow (existing behavior) -----
 			logStage(env, "clipboard-inject", startTime);

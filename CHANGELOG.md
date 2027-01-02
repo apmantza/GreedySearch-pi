@@ -44,6 +44,8 @@
 
 ### Fixed
 
+- **Signed-out ChatGPT and Gemini give their sources** (`extractors/chatgpt-page.mjs`, `extractors/gemini-page.mjs`, `extractors/common.mjs`) — both put them behind buttons, so `sources` came back empty and combined answers left them out. ChatGPT's are now read from its source panel, and then from the links in the answer; Gemini's from the data of its source buttons. Addresses no longer carry tracking parameters, so a page that two engines cite counts as one.
+
 - **Aliases in `~/.pi/greedyconfig`** (`src/search/constants.mjs`) — an engine written as `p` or `s2` there got no visible retry and no progress in Pi, its answer came back under the alias, and its tab started without a page. `gpt` and `gem` were not accepted as synthesizers. Aliases now mean the engine itself, and an engine written twice is asked once.
 
 - **ChatGPT says at once when it wants a sign-in** (`extractors/chatgpt.mjs`, `extractors/chatgpt-page.mjs`) — at times it refuses signed-out questions, probably after too many free answers. That took 50 seconds, ended in "anonymous response did not render" and started a visible retry that could not help. Now it is a "requires sign-in" error right away, as for Perplexity. A page without an input box crashed the extractor and now gets its visible retry.

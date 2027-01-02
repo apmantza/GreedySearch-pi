@@ -73,3 +73,18 @@ for (const [name, page] of Object.entries(layouts)) {
 		assert.equal(done.copies, "answer");
 	});
 }
+
+// Recurrence: Gemini's sources are buttons, so every signed-out answer came back without any.
+test("Gemini: finds the page behind each source button", () => {
+	// As Gemini sent it on 2027-01-02, shortened.
+	const chip = (title, data) =>
+		`<source-inline-chip><button jslog="262206;track:generic_click;BardVeMetadataKey:${data}"><div><span class="source-title">${title}</span><span class="source-count">+ 1</span></div></button></source-inline-chip>`;
+	const about = (url) => btoa(JSON.stringify([["r_da8b", null, "en"], null, [url], null, [0], [url]]));
+	const { links } = look(
+		`<model-response>Gemini said<message-content>${answer}${chip("HeroDevs", about("https://b.example/eol#:~:text=js%2026"))}${chip("Broken", "@@")}${chip("Other", btoa('["en"]'))}<button jslog="1;track:x">Copy</button></message-content></model-response>`,
+	);
+	assert.deepEqual(links, [
+		{ title: "A site", url: "https://a.example/x" },
+		{ title: "HeroDevs", url: "https://b.example/eol#:~:text=js%2026" },
+	]);
+});

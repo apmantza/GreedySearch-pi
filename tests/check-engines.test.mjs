@@ -64,7 +64,7 @@ test("wrong answers, missing sources and errors are failures, each with its reas
 	]);
 });
 
-test("signed out, ChatGPT and Gemini show no links: not a failure", () =>
+test("ChatGPT and Gemini may answer without searching, so without sources: not a failure", () =>
 	assert.equal(check([], { chatgpt: NO_SOURCES, gemini: NO_SOURCES }).status, 0));
 
 test("only the named engines, by any name, and a Chrome that already ran stays", () => {

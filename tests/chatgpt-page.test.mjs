@@ -1,8 +1,8 @@
-// Waiting for the answer on ChatGPT's signed-out page.
+// Waiting for the answer, and reading its sources, on ChatGPT's signed-out page.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
-import { waitForAnonymousAnswer } from "../extractors/chatgpt-page.mjs";
+import { OPEN_ANSWER_MENU, readSources, waitForAnonymousAnswer } from "../extractors/chatgpt-page.mjs";
 
 const wait = (html, timeoutMs) =>
 	new JSDOM(html, { runScripts: "outside-only" }).window.eval(waitForAnonymousAnswer(timeoutMs));
@@ -28,3 +28,43 @@ test("ChatGPT: the login links of a page that answers are no gate", async () => 
 });
 test("ChatGPT: no answer and no gate is no response", async () =>
 	assert.equal((await wait(nav + question, 100)).reason, "no-response"));
+
+// As ChatGPT sent it on 2027-01-02, without the styling.
+const button = (icon) => `<button id="${icon}"><svg><use href="#lightweight-conversation-${icon}"></use></svg></button>`;
+const cited = (menu) =>
+	`<li data-message-role="assistant">See <a href="https://a.example/in-answer"> The
+	answer </a>${button("more")}<div popover>${menu}</div></li>`;
+const panel = `<dialog><article data-assistant-sources-dialog><ol>
+	<li><a href="https://a.example/releases?utm_source=chatgpt.com"><span><span><span aria-hidden="true"><img></span><span>Node.js Releases</span></span><strong>Node.js</strong></span></a></li>
+	<li><a href="https://b.example/repo"><span><span><span aria-hidden="true"><img></span><span>GitHub</span></span><strong>Releases · nodejs/node</strong><span>December 23, 2026</span></span></a></li>
+</ol></article></dialog>`;
+function page(html, clicksNeeded = 1) {
+	const { window } = new JSDOM(html, { runScripts: "outside-only" });
+	window.Element.prototype.scrollIntoView = () => {};
+	// Nothing in the menu has a size until its button opens it.
+	let clicks = 0;
+	window.document.getElementById("more").onclick = () => clicks++;
+	window.Element.prototype.getBoundingClientRect = () => ({ x: 10, y: 20, width: clicks >= clicksNeeded ? 100 : 0, height: 40 });
+	return window;
+}
+
+// Recurrence: every signed-out answer came back with no sources, also when it cited six pages.
+test("ChatGPT: opens the answer's menu, and says where its sources entry is", async () => {
+	assert.equal(await page(cited(button("share") + button("sources"))).eval(OPEN_ANSWER_MENU), "60,40");
+});
+// Recurrence: on 2027-01-02 the first click came too early in every search, and the panel stayed closed.
+test("ChatGPT: clicks the menu button again when it was not ready", async () =>
+	assert.equal(await page(cited(button("sources")), 3).eval(OPEN_ANSWER_MENU), "60,40"));
+test("ChatGPT: an answer without sources has nothing to open", async () =>
+	assert.equal(await page(cited(button("share"))).eval(OPEN_ANSWER_MENU), ""));
+test("ChatGPT: reads the source panel, then the links in the answer", async () => {
+	const window = page(nav + cited(""));
+	setTimeout(() => window.document.body.insertAdjacentHTML("beforeend", panel), 100);
+	assert.deepEqual(JSON.parse(await window.eval(readSources(3000))), [
+		{ title: "Node.js Releases", url: "https://a.example/releases?utm_source=chatgpt.com" },
+		{ title: "Releases · nodejs/node", url: "https://b.example/repo" },
+		{ title: "The answer", url: "https://a.example/in-answer" },
+	]);
+});
+test("ChatGPT: a panel that does not open still leaves the links in the answer", async () =>
+	assert.deepEqual(JSON.parse(await page(cited("")).eval(readSources(50))).map(({ url }) => url), ["https://a.example/in-answer"]));

@@ -17,7 +17,8 @@ const LATEST_RESPONSE = `Array.from(document.querySelectorAll('${S.response}')).
 
 /**
  * The latest answer as { text, links }, without the label above it or the
- * buttons under it. Empty until Gemini starts to write.
+ * buttons under it. The links include its sources. Empty until Gemini starts to
+ * write.
  */
 export const READ_ANSWER = String.raw`(() => {
 	const resp = ${LATEST_RESPONSE};
@@ -35,6 +36,14 @@ export const READ_ANSWER = String.raw`(() => {
 		title: textOf(a).replace(/\s+/g, ' '),
 		url: a.href,
 	}));
+	// A source is a button. Its address is only in the click data, as base64 of JSON.
+	for (const chip of resp.querySelectorAll('source-inline-chip button[jslog]')) {
+		try {
+			const [, data] = chip.getAttribute('jslog').match(/BardVeMetadataKey:([^;]+)/);
+			const url = JSON.parse(atob(data)).flat().find((v) => /^https?:/.test(v));
+			if (url) links.push({ title: textOf(chip.querySelector('.source-title') || chip), url });
+		} catch {}
+	}
 	return { text, links };
 })()`;
 
