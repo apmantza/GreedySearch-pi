@@ -1,34 +1,19 @@
 #!/usr/bin/env node
 
-// search.mjs - unified CLI for GreedySearch extractors
+// search.mjs — asks one engine, all of them, or runs research. `--help` lists the engines and flags.
 //
-// Usage:
-//   node search.mjs <engine> "<query>"
-//   node search.mjs all "<query>"
-//
-// Engines:
-//   perplexity | pplx | p
-//   google     | g
-//   gemini     | gem
-//   all        - fan-out to all engines in parallel
-//
-// Output: JSON to stdout, errors to stderr
-//
-// Examples:
-//   node search.mjs p "what is memoization"
-//   node search.mjs gem "latest React features"
-//   node search.mjs all "how does TCP congestion control work"
+// Output: JSON to stdout or a file, progress and errors to stderr
 
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { ENGINES, findEngine } from "../src/engines.mjs";
 import {
 	ENGINES_TEXT_CLI,
-	RESEARCH_SCALE_PRESETS,
 	renderCliHelp,
 } from "../src/tool-contract.mjs";
 // Config file for user defaults
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { parseSearchArgs } from "../src/search/args.mjs";
 import {
 	cdp,
 	closeTab,
@@ -137,11 +122,21 @@ async function main() {
 		process.exit(1);
 	}
 
-	const alwaysVisible =
-		args.includes("--visible") ||
-		args.includes("--always-visible") ||
-		process.env.GREEDY_SEARCH_ALWAYS_VISIBLE === "1";
-	if (alwaysVisible) {
+	const request = parseSearchArgs(args);
+	const { engine, short, inline, outFile } = request;
+	if (!request.research && engine !== "all" && !findEngine(engine)) {
+		process.stderr.write(
+			`Unknown engine: "${engine}"\nAvailable: ${ENGINES_TEXT_CLI}\n`,
+		);
+		process.exit(1);
+	}
+	for (const notice of request.notices)
+		process.stderr.write(`[greedysearch] ${notice}\n`);
+
+	if (
+		request.visible ||
+		process.env.GREEDY_SEARCH_ALWAYS_VISIBLE === "1"
+	) {
 		process.env.GREEDY_SEARCH_VISIBLE = "1";
 		process.env.GREEDY_SEARCH_ALWAYS_VISIBLE = "1";
 		delete process.env.GREEDY_SEARCH_HEADLESS;
@@ -162,139 +157,15 @@ async function main() {
 	// Track activity for headless idle timeout
 	touchActivity();
 
-	const depthIdx = args.indexOf("--depth");
-	const legacyDepth =
-		depthIdx !== -1 && args[depthIdx + 1]
-			? args[depthIdx + 1].toLowerCase()
-			: null;
-	const engineArg = args.find((a) => !a.startsWith("--"))?.toLowerCase();
-	const researchMode =
-		args.includes("--research") ||
-		args.includes("--deep-research") ||
-		legacyDepth === "research";
-	const legacyFast = args.includes("--fast") || legacyDepth === "fast";
-	const legacySynthesisDepth =
-		legacyDepth === "standard" ||
-		legacyDepth === "deep" ||
-		args.includes("--deep");
-	const shouldFetchSources = engineArg === "all" && !legacyFast;
-	const shouldSynthesize =
-		engineArg === "all" &&
-		!legacyFast &&
-		(args.includes("--synthesize") || legacySynthesisDepth);
-	const groundedSynthesis = legacyDepth === "deep" || args.includes("--deep");
+	const synthesizer = normalizeSynthesizer(request.synthesizer ?? SYNTHESIZER);
+	const locale =
+		request.locale ||
+		process.env.GREEDY_SEARCH_LOCALE ||
+		loadUserConfig().locale ||
+		"en";
+	const query = request.stdin ? await readStdin() : request.query;
 
-	if (args.includes("--deep-research")) {
-		process.stderr.write(
-			"[greedysearch] --deep-research is deprecated; use --research or --depth research\n",
-		);
-	}
-	if (legacySynthesisDepth) {
-		process.stderr.write(
-			"[greedysearch] depth fast|standard|deep is deprecated; use default grounded search plus --synthesize when needed\n",
-		);
-	}
-
-	const synthesizerIdx = args.indexOf("--synthesizer");
-	const synthesizer = normalizeSynthesizer(
-		synthesizerIdx === -1 ? SYNTHESIZER : args[synthesizerIdx + 1],
-	);
-
-	const full = args.includes("--full");
-	const short = !full;
-	const fetchSource = args.includes("--fetch-top-source");
-	const inline = args.includes("--inline");
-	const breadthIdx = args.indexOf("--breadth");
-	const iterationsIdx = args.indexOf("--iterations");
-	const maxSourcesIdx = args.indexOf("--max-sources");
-	let researchBreadth = breadthIdx === -1 ? undefined : args[breadthIdx + 1];
-	let researchIterations =
-		iterationsIdx === -1 ? undefined : args[iterationsIdx + 1];
-	let researchMaxSources =
-		maxSourcesIdx === -1 ? undefined : args[maxSourcesIdx + 1];
-	// --research-scale <quick|standard|deep> expands to the per-axis knobs; an
-	// explicit --breadth/--iterations/--max-sources flag always wins over the
-	// preset. Expansion happens here (the one place the CLI parses flags) so
-	// the tool/MCP surfaces only ever pass the single scale value.
-	const scaleIdx = args.indexOf("--research-scale");
-	if (scaleIdx !== -1) {
-		const scaleRaw = args[scaleIdx + 1];
-		const preset = RESEARCH_SCALE_PRESETS[String(scaleRaw ?? "").toLowerCase()];
-		if (!preset) {
-			process.stderr.write(
-				`[greedysearch] Unknown --research-scale "${scaleRaw ?? ""}" (expected quick|standard|deep) — ignoring.\n`,
-			);
-		} else {
-			researchBreadth ??= preset.breadth;
-			researchIterations ??= preset.iterations;
-			researchMaxSources ??= preset.maxSources;
-		}
-	}
-	const researchOutDirIdx = args.indexOf("--research-out-dir");
-	const researchOutDir =
-		researchOutDirIdx === -1 ? undefined : args[researchOutDirIdx + 1];
-	const writeResearchBundle = !args.includes("--no-research-bundle");
-	const outIdx = args.indexOf("--out");
-	const outFile = outIdx === -1 ? null : args[outIdx + 1];
-
-	// Locale handling: CLI flag > env var > config file > default (en)
-	const localeIdx = args.indexOf("--locale");
-	const envLocale = process.env.GREEDY_SEARCH_LOCALE;
-	const userConfig = loadUserConfig();
-	let locale = "en"; // Default to English
-
-	if (localeIdx !== -1 && args[localeIdx + 1]) {
-		locale = args[localeIdx + 1];
-	} else if (envLocale) {
-		locale = envLocale;
-	} else if (userConfig.locale) {
-		locale = userConfig.locale;
-	}
-	const rest = args.filter(
-		(a, i) =>
-			a !== "--full" &&
-			a !== "--short" &&
-			a !== "--fast" &&
-			a !== "--fetch-top-source" &&
-			a !== "--synthesize" &&
-			a !== "--deep-research" &&
-			a !== "--deep" &&
-			a !== "--research" &&
-			a !== "--inline" &&
-			a !== "--stdin" &&
-			a !== "--headless" &&
-			a !== "--visible" &&
-			a !== "--always-visible" &&
-			a !== "--depth" &&
-			a !== "--synthesizer" &&
-			a !== "--out" &&
-			a !== "--locale" &&
-			a !== "--breadth" &&
-			a !== "--iterations" &&
-			a !== "--max-sources" &&
-			a !== "--research-out-dir" &&
-			a !== "--no-research-bundle" &&
-			a !== "--help" &&
-			(depthIdx === -1 || i !== depthIdx + 1) &&
-			(synthesizerIdx === -1 || i !== synthesizerIdx + 1) &&
-			(outIdx === -1 || i !== outIdx + 1) &&
-			(localeIdx === -1 || i !== localeIdx + 1) &&
-			(breadthIdx === -1 || i !== breadthIdx + 1) &&
-			(iterationsIdx === -1 || i !== iterationsIdx + 1) &&
-			(maxSourcesIdx === -1 || i !== maxSourcesIdx + 1) &&
-			(researchOutDirIdx === -1 || i !== researchOutDirIdx + 1),
-	);
-	const engine = rest[0]?.toLowerCase();
-	// Read query from stdin when --stdin flag is set (avoids leaking query in process table)
-	const useStdin = args.includes("--stdin");
-	let query;
-	if (useStdin) {
-		query = await readStdin();
-	} else {
-		query = rest.slice(1).join(" ");
-	}
-
-	if (researchMode) {
+	if (request.research) {
 		if (engine !== "all") {
 			process.stderr.write(
 				`[greedysearch] Research mode uses all engines; ignoring engine "${engine}".\n`,
@@ -302,13 +173,13 @@ async function main() {
 		}
 		const out = await runResearchMode({
 			query: normalizeQuery(query),
-			breadth: researchBreadth,
-			iterations: researchIterations,
-			maxSources: researchMaxSources,
+			breadth: request.breadth,
+			iterations: request.iterations,
+			maxSources: request.maxSources,
 			locale,
 			short,
-			writeBundle: writeResearchBundle,
-			researchOutDir,
+			writeBundle: request.writeBundle,
+			researchOutDir: request.researchOutDir,
 		});
 		writeOutput(out, outFile, {
 			inline,
@@ -350,7 +221,7 @@ async function main() {
 						normalizeQuery(query),
 						engineTabs[i],
 						short,
-						legacyFast ? ENGINES[e].fastTimeLimitMs : undefined,
+						request.fast ? ENGINES[e].fastTimeLimitMs : undefined,
 						locale,
 					)
 						.then((r) => {
@@ -685,7 +556,7 @@ async function main() {
 
 			// Source fetching: default for all "all" searches
 			// Fetch all sources in a single batch (concurrency = source count).
-			if (shouldFetchSources && out._sources.length > 0) {
+			if (!request.fast && out._sources.length > 0) {
 				process.stderr.write("PROGRESS:source-fetch:start\n");
 				const fetchedSources = await fetchMultipleSources(out._sources, 5, 8000);
 
@@ -699,7 +570,7 @@ async function main() {
 			// pre-opening before source fetch. Pre-opening was fragile: Chrome could
 			// be killed during visible recovery or idle-timeout between source fetch
 			// and synthesis, leaving a stale tab ID that causes "No target matching prefix".
-			if (shouldSynthesize) {
+			if (request.synthesize) {
 				process.stderr.write("PROGRESS:synthesis:start\n");
 				process.stderr.write(
 					`[greedysearch] Synthesizing results with ${synthesizer}...\n`,
@@ -708,7 +579,7 @@ async function main() {
 				try {
 					synthesisTab = await openNewTab(ENGINES[synthesizer]?.url);
 					const synthesis = await synthesizeResults(query, out, {
-						grounded: groundedSynthesis,
+						grounded: request.grounded,
 						tabPrefix: synthesisTab,
 						visible: process.env.GREEDY_SEARCH_VISIBLE === "1",
 						synthesizer,
@@ -730,17 +601,17 @@ async function main() {
 				}
 			}
 
-			if (fetchSource) {
+			if (request.fetchTopSource) {
 				const top = out._sources[0];
 				if (top) out._topSource = await fetchTopSource(top.canonicalUrl || top.url);
 			}
 
 			// Include confidence metrics for grounded multi-engine searches.
-			if (!legacyFast) out._confidence = buildConfidence(out);
+			if (!request.fast) out._confidence = buildConfidence(out);
 
 			writeOutput(out, outFile, {
 				inline,
-				synthesize: shouldSynthesize,
+				synthesize: request.synthesize,
 				query,
 			});
 			return;
@@ -751,12 +622,6 @@ async function main() {
 
 	// Single engine
 	const asked = findEngine(engine);
-	if (!asked) {
-		process.stderr.write(
-			`Unknown engine: "${engine}"\nAvailable: ${ENGINES_TEXT_CLI}\n`,
-		);
-		process.exit(1);
-	}
 
 	try {
 		const result = await runExtractor(
@@ -767,7 +632,7 @@ async function main() {
 			undefined,
 			locale,
 		);
-		if (fetchSource && result.sources?.length > 0) {
+		if (request.fetchTopSource && result.sources?.length > 0) {
 			result.topSource = await fetchTopSource(result.sources[0].url);
 		}
 		writeOutput(result, outFile, { inline, synthesize: false, query });
@@ -821,7 +686,7 @@ async function main() {
 						lastStage: result._envelope?.lastStage || null,
 					},
 				});
-				if (fetchSource && result.sources?.length > 0) {
+				if (request.fetchTopSource && result.sources?.length > 0) {
 					result.topSource = await fetchTopSource(result.sources[0].url);
 				}
 				writeOutput(result, outFile, { inline, synthesize: false, query });
@@ -875,7 +740,7 @@ async function main() {
 								lastStage: result._envelope?.lastStage || null,
 							},
 						});
-						if (fetchSource && result.sources?.length > 0) {
+						if (request.fetchTopSource && result.sources?.length > 0) {
 							result.topSource = await fetchTopSource(result.sources[0].url);
 						}
 						writeOutput(result, outFile, { inline, synthesize: false, query });
