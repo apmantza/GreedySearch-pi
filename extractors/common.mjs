@@ -5,6 +5,7 @@ import { randomInt } from "node:crypto";
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { normalizeUrl } from "../src/search/sources.mjs";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const CDP = join(__dir, "..", "bin", "cdp.mjs");
@@ -625,6 +626,20 @@ export function parseSourcesFromMarkdown(text) {
 		}
 	}
 	return results;
+}
+
+/**
+ * The first 10 different pages, without tracking or "scroll to this text" parts
+ * in their addresses.
+ * @param {{title: string, url: string}[]} found
+ */
+export function uniqueSources(found) {
+	const pages = new Map();
+	for (const { title, url: raw } of found) {
+		const url = normalizeUrl(raw);
+		if (url && !pages.has(url)) pages.set(url, { title, url });
+	}
+	return [...pages.values()].slice(0, 10);
 }
 
 /**

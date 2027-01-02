@@ -43,11 +43,5 @@ export const SELECTORS = {
 		copyButton: 'button:has(mat-icon[data-mat-icon-name="copy"])',
 		sendButton:
 			'button:has(mat-icon[data-mat-icon-name="arrow_upward"]), [data-test-id="send-button"], .send-button',
-		sourcesSidebarButton: "button.legacy-sources-sidebar-button",
-		sourcesExclude: ["gemini.google", "gstatic", "google.com/search"],
-		citationButtonPattern: 'button[aria-label*="citation from"]',
-		// For parsing citation aria-labels: "View source details for citation from {name}. Opens side panel."
-		// Bounded + non-overlapping character classes to prevent ReDoS
-		citationNameRegex: /from\s{1,20}([^.]{1,200})\.\s/,
 	},
 };

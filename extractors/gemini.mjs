@@ -23,6 +23,7 @@ import {
 	parseSourcesFromMarkdown,
 	prepareArgs,
 	TIMING,
+	uniqueSources,
 	validateQuery,
 	verifyInputText,
 	waitForSelector,
@@ -127,8 +128,8 @@ async function scrollToBottom(tab) {
 }
 
 /**
- * Read the assistant response from the model-response element.
- * Used as a fallback when the copy-button click captures the user's
+ * Read the assistant response and its sources from the model-response element.
+ * Its text is the fallback when the copy-button click captures the user's
  * query text instead of the response (which happens when the response
  * never rendered, or when the "last copy button on the page" is not
  * the assistant's response copy button).
@@ -244,29 +245,26 @@ async function extractAnswer(tab, query = "", streamWaitOk = false) {
 		);
 	}
 
-	// DOM fallback: if clipboard is empty, echoes the query, or looks like a
-	// short snippet, read the model-response innerText directly. Skip the
-	// fallback when native copy already returned a substantial full answer.
-	let domFallback = null;
+	// The copied text has no sources, so the page is always read too. Its text
+	// replaces a copy that is empty, echoes the query, or is only a snippet.
+	const onPage = await extractAnswerFromDom(tab).catch((error) => {
+		console.error(`[gemini] could not read the page: ${error.message}`);
+		return { answer: "", sources: [] };
+	});
 	const answerText = answer?.trim() || "";
 	const clipboardLooksEchoed =
 		queryNorm &&
 		(answerText.toLowerCase() === queryNorm ||
 			answerText.length < queryNorm.length);
-	const clipboardLooksComplete =
-		answerText.length > 500 && !clipboardLooksEchoed;
-	if (!clipboardLooksComplete) {
-		domFallback = await extractAnswerFromDom(tab);
-		const domExtendsClipboard =
-			answerText &&
-			domFallback.answer.includes(answerText) &&
-			domFallback.answer.length > answerText.length * 2;
-		if (
-			domFallback.answer &&
-			(!answerText || clipboardLooksEchoed || domExtendsClipboard)
-		) {
-			answer = domFallback.answer;
-		}
+	const pageExtendsClipboard =
+		answerText &&
+		onPage.answer.includes(answerText) &&
+		onPage.answer.length > answerText.length * 2;
+	if (
+		onPage.answer &&
+		(!answerText || clipboardLooksEchoed || pageExtendsClipboard)
+	) {
+		answer = onPage.answer;
 	}
 
 	if (!answer) {
@@ -275,12 +273,10 @@ async function extractAnswer(tab, query = "", streamWaitOk = false) {
 		);
 	}
 
-	const sourcesInline = parseSourcesFromMarkdown(answer);
-	const sourceMap = new Map();
-	for (const s of [...(domFallback?.sources || []), ...sourcesInline]) {
-		if (s?.url && !sourceMap.has(s.url)) sourceMap.set(s.url, s);
-	}
-	const sources = Array.from(sourceMap.values()).slice(0, 10);
+	const sources = uniqueSources([
+		...onPage.sources,
+		...parseSourcesFromMarkdown(answer),
+	]);
 
 	return { answer: answer.trim(), sources };
 }
