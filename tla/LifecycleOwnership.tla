@@ -4,7 +4,7 @@
 (* every lifecycle transition goes through an ownership discipline?        *)
 (*                                                                         *)
 (* Shared state: one browser process on 9222, PID/mode marker files, the   *)
-(* foreground slot is out of scope (see TabOwnership).  Two searches share *)
+(* foreground slot is out of scope.                     Two searches share *)
 (* the browser; each may hit a headless block and escalate to visible      *)
 (* recovery (kill + relaunch).                                             *)
 (*                                                                         *)

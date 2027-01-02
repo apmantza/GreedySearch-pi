@@ -191,35 +191,11 @@ async function typeAndSubmitLanding(tab, query) {
  * rendered.
  */
 async function waitForAnonymousResponse(tab, timeoutMs = 50000) {
-	// The anonymous /uc/ stream can stall when another all-mode engine
-	// foregrounds its tab. This is especially visible on research-length
-	// answers: short answers finish before the next engine's keepalive fires,
-	// while long answers remain at 0-17 chars until the wait times out.
-	await bringToFront(tab, { required: true });
-	let foregroundAttempts = 0;
-	let foregroundInFlight = false;
-	const maxForegroundAttempts = Math.ceil(timeoutMs / 4000);
-	const keepForeground = setInterval(() => {
-		if (foregroundInFlight) return;
-		if (foregroundAttempts >= maxForegroundAttempts) {
-			clearInterval(keepForeground);
-			return;
-		}
-		foregroundAttempts++;
-		foregroundInFlight = true;
-		bringToFront(tab).finally(() => {
-			foregroundInFlight = false;
-		});
-	}, 4000);
+	const raw = await cdp(["eval", tab, waitForAnonymousAnswer(timeoutMs)], timeoutMs + 5000);
 	try {
-		const raw = await cdp(["eval", tab, waitForAnonymousAnswer(timeoutMs)], timeoutMs + 5000);
-		try {
-			return JSON.parse(raw);
-		} catch {
-			return { done: false, reason: "parse-error", length: 0 };
-		}
-	} finally {
-		clearInterval(keepForeground);
+		return JSON.parse(raw);
+	} catch {
+		return { done: false, reason: "parse-error", length: 0 };
 	}
 }
 
@@ -251,8 +227,6 @@ async function extractAnswerAnonymous(tab) {
 /** The sources of a signed-out answer. Never throws: the answer counts without them. */
 async function readAnonymousSources(tab) {
 	try {
-		// Another engine's tab may be in front by now, and a hidden page gets no clicks.
-		await bringToFront(tab);
 		const entry = await cdp(["eval", tab, OPEN_ANSWER_MENU], 5000);
 		if (entry) await cdp(["clickxy", tab, ...entry.split(",")], 5000);
 		return uniqueSources(
@@ -290,52 +264,20 @@ const CHATGPT_STREAMING_EXPR = String.raw`(() => {
  *                      and resolve quickly because the entire response
  *                      actually has finished.
  */
-async function bringToFront(tab, { required = false } = {}) {
-	try {
-		await cdp(["evalraw", tab, "Page.bringToFront", "{}"], 5000);
-		return true;
-	} catch (error) {
-		console.error(`[chatgpt] bringToFront failed: ${error.message}`);
-		if (required) throw error;
-		return false;
-	}
-}
-
 async function waitForResponse(tab, timeoutMs = 35000) {
-	await bringToFront(tab, { required: true });
-	let foregroundAttempts = 0;
-	let foregroundInFlight = false;
-	const keepForeground = setInterval(() => {
-		if (foregroundInFlight) return;
-		if (foregroundAttempts >= 8) {
-			console.error("[chatgpt] stopping foreground keepalive after 8 attempts");
-			clearInterval(keepForeground);
-			return;
-		}
-		foregroundAttempts++;
-		foregroundInFlight = true;
-		bringToFront(tab).finally(() => {
-			foregroundInFlight = false;
-		});
-	}, 4000);
-	try {
-		return await waitForStreamComplete(tab, {
-			timeout: timeoutMs,
-			interval: 700,
-			stableRounds: 5,
-			minLength: 1,
-			selector: CHATGPT_RESPONSE_SELECTOR,
-			isStreamingExpr: CHATGPT_STREAMING_EXPR,
-		});
-	} finally {
-		clearInterval(keepForeground);
-	}
+	return await waitForStreamComplete(tab, {
+		timeout: timeoutMs,
+		interval: 700,
+		stableRounds: 5,
+		minLength: 1,
+		selector: CHATGPT_RESPONSE_SELECTOR,
+		isStreamingExpr: CHATGPT_STREAMING_EXPR,
+	});
 }
 
 /**
  * Node-side fallback for chatgpt stream completion. Used when the in-browser
- * poll times out (typically because Chrome throttles background tabs to 1Hz
- * when 3+ extractors run in parallel in `all` mode). Polls the same
+ * poll times out. Polls the same
  * greeting-card-skipping selector via short independent Runtime.evaluate
  * calls so the WebSocket is free between polls.
  */
@@ -580,15 +522,6 @@ async function main() {
 
 		if (usedLandingInput) {
 			// ----- Anonymous /uc/<uuid> flow -----
-			// ChatGPT's anonymous landing page silently drops a submit while its
-			// tab is hidden: requestSubmit() returns and the textarea clears, but
-			// no /uc/ conversation is created and no assistant turn ever renders.
-			// In `all` mode this tab is created 3rd of 4 and sits in the
-			// background — solo runs work only because the fresh tab happens to
-			// be foreground. Foreground the tab before submitting and keep it
-			// foregrounded in waitForAnonymousResponse: long anonymous answers
-			// also stall when Gemini's all-mode keepalive takes the foreground.
-			await bringToFront(tab, { required: true });
 			logStage(env, "type-and-submit", startTime);
 			await typeAndSubmitLanding(tab, query);
 			logStage(env, "stream-wait", startTime);

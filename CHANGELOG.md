@@ -46,6 +46,8 @@
 
 ### Fixed
 
+- **Engines no longer fight over the tab in front** (`bin/cdp.mjs`) — Chrome draws only that one, and ChatGPT and Gemini stop writing in any other, so each kept putting its own in front and taking it from the other. Now every tab behaves as if it were in front (#74).
+
 - **ChatGPT answers 8 seconds sooner when signed out** (`extractors/chatgpt-page.mjs`) — each question first waited those 8 seconds for an input box that only signed-in pages have.
 
 - **Quick research writes a report** (`src/search/research.mjs`) — a simple question got the descriptions of up to three pages, one after the other, as its answer: "Discusses EU policies" for how a heat pump works. Its quality was always 8 and its agreement "supported", whatever was found. It is now an ordinary research run with one search, and takes as long as before. `researchScale: "quick"` no longer asks for a plan it cannot use.

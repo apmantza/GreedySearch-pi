@@ -70,7 +70,7 @@ The project is architecturally impressive but solves a **different problem** tha
 - Aggressive canvas noise / console guards / native-code stringifying
 - `Target.createTarget` for less-detectable tab creation
 - Headless → visible recovery with cookie caching
-- Parallel multi-engine extraction with foregrounded tabs
+- Parallel multi-engine extraction, each tab behaving as the one in front
 - Single-eval stream waits (the "Node polling vs single-eval" rule)
 
 ---
@@ -284,7 +284,7 @@ Your AGENTS.md describes stale-tab symptoms:
 
 The **first two are potentially related to tab age/health**, but they may also be caused by:
 
-- Background-tab throttling (foregrounding fixes this — your AGENTS.md already mentions `Page.bringToFront`)
+- Background-tab throttling (fixed since: `bin/cdp.mjs` makes each tab behave as the one in front)
 - React hydration race (timing, not tab age)
 - CDP contention from parallel extractors
 
