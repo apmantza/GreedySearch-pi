@@ -20,6 +20,7 @@ import { normalizeQuery } from "../src/search/query.mjs";
 import { runResearchMode } from "../src/search/research.mjs";
 import { normalizeSynthesizer } from "../src/search/synthesis-runner.mjs";
 import { takeTurn } from "../src/search/turn.mjs";
+import { startClock } from "../src/time-limit.mjs";
 import { ENGINES_TEXT_CLI, renderCliHelp } from "../src/tool-contract.mjs";
 
 const CONFIG_DIR = join(homedir(), ".config", "greedysearch");
@@ -104,6 +105,7 @@ async function main() {
 		await takeTurn();
 		process.stderr.write("PROGRESS:turn:start\n");
 	}
+	if (!request.research) startClock();
 	try {
 		await ensureChrome();
 	} catch (error) {

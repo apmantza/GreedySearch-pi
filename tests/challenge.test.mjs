@@ -47,3 +47,10 @@ for (const [name, pages, solved] of [
 		assert.equal(await wait(...pages), solved);
 		assert.ok(chrome.looks >= pages.length, `looked ${chrome.looks} times`);
 	});
+
+test("it ends sooner when the search has less time than that", async () => {
+	chrome.show(CHALLENGE);
+	const started = Date.now();
+	assert.equal(await waitForChallengeCleared("tab", { waitMs: 60_000, atMostMs: 20, lookEveryMs: 5 }), false);
+	assert.ok(Date.now() - started < 5000);
+});
