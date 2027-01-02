@@ -107,28 +107,6 @@ async function typeIntoGemini(tab, text) {
 	}
 }
 
-async function bringToFront(tab, { required = false } = {}) {
-	try {
-		await cdp(["evalraw", tab, "Page.bringToFront", "{}"], 5000);
-		return true;
-	} catch (error) {
-		console.error(`[gemini] bringToFront failed: ${error.message}`);
-		if (required) throw error;
-		return false;
-	}
-}
-
-async function scrollToBottom(tab) {
-	await cdp([
-		"eval",
-		tab,
-		`(function() {
-			const chat = document.querySelector('chat-window, [role="main"], main') || document.body;
-			chat.scrollTo ? chat.scrollTo({ top: chat.scrollHeight, behavior: 'smooth' }) : window.scrollTo(0, document.body.scrollHeight);
-		})()`,
-	]);
-}
-
 /**
  * Read the assistant response and its sources from the model-response element.
  * Its text is the fallback when the copy-button click captures the user's
@@ -316,7 +294,6 @@ async function main() {
 		await waitForSelector(tab, S.input, 8000, TIMING.inputPoll);
 		await new Promise((r) => setTimeout(r, jitter(TIMING.postClick)));
 
-		await bringToFront(tab, { required: true });
 		await injectClipboardInterceptor(tab, GLOBAL_VAR);
 		await typeIntoGemini(tab, query);
 		await new Promise((r) => setTimeout(r, jitter(TIMING.postType)));
@@ -328,13 +305,6 @@ async function main() {
 		]);
 
 		// Wait for Gemini's response to finish streaming before extracting.
-		// Periodic scrolling keeps lazy-loaded content triggered in the viewport.
-		await bringToFront(tab);
-		let pollTick = 0;
-		const scrollInterval = setInterval(() => {
-			bringToFront(tab).catch(() => null);
-			if (++pollTick % 10 === 0) scrollToBottom(tab).catch(() => null);
-		}, 6000);
 		let streamWaitOk = true;
 		try {
 			await waitForStreamComplete(tab, {
@@ -346,8 +316,6 @@ async function main() {
 			});
 		} catch {
 			streamWaitOk = false;
-		} finally {
-			clearInterval(scrollInterval);
 		}
 
 		const { answer, sources } = await extractAnswer(tab, query, streamWaitOk);

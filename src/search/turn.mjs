@@ -1,7 +1,7 @@
 // src/search/turn.mjs — one search at a time on this machine
 //
 // Every search drives the one Chrome on GREEDY_PORT, and two at once break each
-// other (lost foreground, one's visible recovery killing the other's Chrome).
+// other (one's visible recovery kills the other's Chrome).
 // The turn is a local port that the running search listens on: the system frees
 // it however that process ends, so there is no stale lock to judge, and those
 // waiting are connected to it, so they notice at once.

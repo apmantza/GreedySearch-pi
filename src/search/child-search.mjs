@@ -79,8 +79,8 @@ function runFastAllSearch(
 
 // Research rounds run up to 3 actions in parallel, but every child search is
 // an `all` fan-out sharing the SAME Chrome on port 9222. Parallel fan-outs
-// break each other: ChatGPT's anonymous tab loses foreground / its stream wait
-// times out, which triggers visible recovery — killing the Chrome the sibling
+// break each other: one engine times out, which
+// triggers visible recovery — killing the Chrome the sibling
 // child is using (repro'd 2027-01: two concurrent research children -> child 1
 // ChatGPT failed and went visible, both took 97s). Fetch actions stay
 // concurrent; searches run one at a time through this queue.

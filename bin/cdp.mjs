@@ -712,6 +712,14 @@ async function runDaemon(targetId) {
 			flatten: true,
 		});
 		sessionId = res.sessionId;
+		// Chrome draws only the tab in front, and ChatGPT and Gemini stop writing in
+		// any other. With this, each tab behaves as if it were the one in front, for
+		// as long as this session lasts.
+		await cdp.send(
+			"Emulation.setFocusEmulationEnabled",
+			{ enabled: true },
+			sessionId,
+		);
 	} catch (e) {
 		process.stderr.write(`Daemon: attach failed: ${e.message}\n`);
 		cdp.close();

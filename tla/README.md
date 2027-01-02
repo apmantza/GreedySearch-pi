@@ -71,19 +71,6 @@ can never be open (so it can never inflate `requiredQuestionsClosed`).
 This module documents the ledger contract more than it finds -- the cap
 and floor were designed right.
 
-## TabOwnership.tla
-
-Foreground-slot ownership in `all`-mode parallel extraction (the
-`bringToFront` + 8-attempt keepalive discipline in chatgpt.mjs/gemini.mjs).
-The foreground is a single global slot with no token or release call.
-
-| Invariant    | Defect                                                                                                                                 | Issue |
-| ---          | ---                                                                                                                                    | ---   |
-| `InvNoStall` | two foreground-requiring engines ping-pong the foreground 16 times, exhaust both keepalive budgets, and stall (20-step counterexample) | #74   |
-
-Fixing this belongs with the #67-family ownership design (a foreground
-token is the same shape as the lifecycle lock).
-
 ## AbortCleanup.tla
 
 `runSearch` child lifecycle from `src/tools/shared.ts` (watchdog timer,
