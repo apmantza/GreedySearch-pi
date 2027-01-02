@@ -32,7 +32,7 @@ return r.ok ? r._synthesis : r.error;
 
 ## Notes
 
-- Searches share one local Chrome and its profile (`greedysearch-chrome-profile` in the system's temporary folder), so they run one at a time on a machine, whether they come from Pi Roam, Pi, the CLI or the MCP server; the others wait.
+- Searches share one local Chrome and its profile (in your home folder, see `docs/runtime.md`), so they run one at a time on a machine, whether they come from Pi Roam, Pi, the CLI or the MCP server; the others wait.
 - Cancelling a run stops its search and drops the ones it has waiting. Chrome stays open.
 - A search may run for 5 minutes, not counting its wait. Set `GREEDY_SEARCH_TIMEOUT_MS` in the server's environment to change that.
 - Fetched sources and research bundles are kept in the session's own folder and go when the session does.

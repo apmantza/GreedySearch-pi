@@ -24,12 +24,13 @@ doesn't behave like Pi, `npx --yes jiti ./index.ts` does.
 
 ## Chrome
 
-`src/search/launcher.mjs` is the one place that finds, starts and stops Chrome. Stopping
+`src/search/launcher.mjs` is the one place that starts and stops Chrome. Stopping
 asks it to close first, so that a fresh sign-in reaches the disk. What else listens on
 port 9222 is somebody else's: it is never stopped nor searched with (`chromePid`).
 
-In the system's temporary folder are the profile (`greedysearch-chrome-profile`) and the
-mode (`greedysearch-chrome-mode`). `bin/launch-visible.mjs`, `bin/kill-visible.mjs` and
+`src/search/profile.mjs` says which Chrome that is and where its profile is, and moves the
+profile of older versions there. The mode (`greedysearch-chrome-mode`) is in the system's
+temporary folder. `bin/launch-visible.mjs`, `bin/kill-visible.mjs` and
 `bin/gschrome.mjs` are older names, kept for scripts that use them.
 
 ## Blocked engines

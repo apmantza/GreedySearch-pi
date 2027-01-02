@@ -79,6 +79,5 @@ says so, and goes on with the others.
 2. Sign in to the engine there.
 3. Ask again. The next search closes that window and keeps the sign-in.
 
-This Chrome has a profile of its own, apart from your normal one. It is in the
-system's temporary folder, so when that is emptied, which some systems do at every
-start, you have to sign in again.
+This Chrome has a [profile of its own](runtime.md), apart from your normal one. It stays in
+your home folder, so you sign in once, until the site itself ends the session.

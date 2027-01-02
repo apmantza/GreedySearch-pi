@@ -10,9 +10,10 @@ import {
 	findEngine,
 	SYNTHESIZERS,
 } from "../engines.mjs";
+import { PROFILE_DIR } from "./profile.mjs";
 
 export const GREEDY_PORT = 9222;
-export const GREEDY_PROFILE_DIR = `${tmpdir().replaceAll("\\", "/")}/greedysearch-chrome-profile`;
+export const GREEDY_PROFILE_DIR = PROFILE_DIR;
 export const ACTIVE_PORT_FILE = `${GREEDY_PROFILE_DIR}/DevToolsActivePort`;
 export const PAGES_CACHE = `${tmpdir().replaceAll("\\", "/")}/cdp-pages.json`;
 export const CHROME_MODE_FILE = `${tmpdir().replaceAll("\\", "/")}/greedysearch-chrome-mode`;

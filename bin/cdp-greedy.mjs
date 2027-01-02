@@ -11,12 +11,11 @@
 
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-
-const tmp = tmpdir().replaceAll("\\", "/");
-const PROFILE_DIR = `${tmp}/greedysearch-chrome-profile`;
-const ACTIVE_PORT = `${PROFILE_DIR}/DevToolsActivePort`;
-const MODE_FILE = `${tmp}/greedysearch-chrome-mode`;
+import {
+	ACTIVE_PORT_FILE as ACTIVE_PORT,
+	CHROME_MODE_FILE as MODE_FILE,
+	GREEDY_PROFILE_DIR as PROFILE_DIR,
+} from "../src/search/constants.mjs";
 
 const args = process.argv.slice(2);
 let desiredMode = null;

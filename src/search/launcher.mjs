@@ -6,15 +6,13 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import {
-	existsSync,
-	mkdirSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { platform } from "node:os";
-import { basename, dirname } from "node:path";
+import { dirname } from "node:path";
 import {
 	forceKillProcess,
 	getPortPid,
@@ -31,34 +29,13 @@ import {
 	GREEDY_PROFILE_DIR,
 } from "./constants.mjs";
 import { httpGet, minimizeViaCDP } from "./minimize.mjs";
+import { findChrome, prepareProfile, PROFILE_NAME } from "./profile.mjs";
 
 const READY_MS = 15_000;
 /** Chrome writes its cookies to disk as it closes, a fresh sign-in among them. */
 const CLOSE_MS = 3_000;
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const CHROME_PATHS = {
-	win32: [
-		"C:/Program Files/Google/Chrome/Application/chrome.exe",
-		"C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
-	],
-	darwin: [
-		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-		"/Applications/Chromium.app/Contents/MacOS/Chromium",
-	],
-	linux: [
-		"/usr/bin/google-chrome",
-		"/usr/bin/google-chrome-stable",
-		"/usr/bin/chromium-browser",
-		"/usr/bin/chromium",
-		"/snap/bin/chromium",
-	],
-};
-
-const findChrome = () =>
-	process.env.CHROME_PATH ||
-	(CHROME_PATHS[platform()] ?? CHROME_PATHS.linux).find(existsSync);
 
 function majorVersion(chrome) {
 	// On Windows, where `--version` would open a window, a folder beside Chrome has the version as its name.
@@ -84,6 +61,8 @@ function chromeFlags(chrome, visible) {
 	const flags = [
 		`--remote-debugging-port=${GREEDY_PORT}`,
 		"--disable-features=DevToolsPrivacyUI",
+		// The profile stays for good, and its cache would grow with the free disk space.
+		"--disk-cache-size=52428800",
 		"--no-first-run",
 		"--no-default-browser-check",
 		"--disable-default-apps",
@@ -128,8 +107,11 @@ async function askChrome(timeoutMs = 1500) {
 	}
 }
 
-/** Whether this process is a GreedySearch Chrome, perhaps one whose profile is in another temp folder. */
-const isOurs = (pid) => verifyBrowserProcess(pid, basename(GREEDY_PROFILE_DIR));
+/** Whether this process is a GreedySearch Chrome, perhaps one whose profile is in another folder. */
+const isOurs = (pid) => verifyBrowserProcess(pid, PROFILE_NAME);
+/** Whether our Chrome has its profile in another folder, as versions up to 3.0.0 did. */
+const hasOtherProfile = (pid) =>
+	isOurs(pid) && !verifyBrowserProcess(pid, GREEDY_PROFILE_DIR);
 
 function startedPid() {
 	try {
@@ -221,7 +203,11 @@ async function waitUntilReady(timeoutMs) {
 async function startChrome({ visible }) {
 	const running = await chromePid();
 	if (running) {
-		if (isChromeHeadless() === !visible && (await waitUntilReady(5000))) {
+		if (
+			!hasOtherProfile(running) &&
+			isChromeHeadless() === !visible &&
+			(await waitUntilReady(5000))
+		) {
 			console.log(`GreedySearch Chrome already running (pid ${running}).`);
 			return;
 		}
@@ -235,7 +221,7 @@ async function startChrome({ visible }) {
 	console.log(
 		`Launching ${visible ? "visible" : "headless"} GreedySearch Chrome on port ${GREEDY_PORT}...`,
 	);
-	mkdirSync(GREEDY_PROFILE_DIR, { recursive: true });
+	prepareProfile();
 	const proc = spawn(chrome, chromeFlags(chrome, visible), {
 		detached: true,
 		stdio: "ignore",
