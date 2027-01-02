@@ -10,7 +10,7 @@
 - `src/search/` — search pipeline, Chrome lifecycle, recovery, synthesis,
   source ranking, and research orchestration.
 - `tests/` — tests by area, without Chrome or the internet; `tests/live/` asks the
-  real engines. `test-suite/` and `test/` hold sample pages and fetcher tools.
+  real engines.
 
 Pi loads this extension through `jiti`; TypeScript does not need to be
 precompiled for Pi runtime.

@@ -79,24 +79,6 @@ export function formatSourceLine(source: Record<string, unknown>): string {
 }
 
 /**
- * Render source evidence (snippet, last modified, errors)
- */
-export function renderSourceEvidence(
-	lines: string[],
-	source: Record<string, unknown>,
-): void {
-	const fetch = source.fetch as Record<string, unknown> | undefined;
-	if (!fetch?.attempted) return;
-
-	const snippet = String(fetch.snippet || "").trim();
-	const lastModified = String(fetch.lastModified || "").trim();
-
-	if (snippet) lines.push(`  Evidence: ${snippet}`);
-	if (lastModified) lines.push(`  Last-Modified: ${lastModified}`);
-	if (fetch.error) lines.push(`  Fetch error: ${String(fetch.error)}`);
-}
-
-/**
  * Pick top sources, preferring recommended ones
  */
 export function pickSources(
