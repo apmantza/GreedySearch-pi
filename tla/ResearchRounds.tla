@@ -5,11 +5,11 @@
 (*   - round 0: the original query is unshifted into the plan              *)
 (*   - plan path: parseActionPlan caps VALIDATED actions at roundBreadth;  *)
 (*     invalid planner output is dropped (under-plan possible)             *)
-(*   - exception path: normalizeResearchQueries(null, q, roundBreadth,     *)
-(*     {includeOriginal: r = 0, exclude: usedQueries}) -- later rounds get *)
-(*     only the 4 fixed expansion angles minus already-used queries       *)
+(*   - exception path: fallbackActions(q, {withOriginal: r = 0}) -- later  *)
+(*     rounds get only the 4 fixed expansion angles                       *)
 (*   - novelty gate drops anything already in usedQueries; the round runs  *)
 (*     slice(0, roundBreadth)                                              *)
+(*   - with nothing left the run ends, and that round does not count      *)
 (*   - leftovers carry forward only if they meet next round's breadth      *)
 (*     (activeActions = nextBreadth-met ? carry : null)                    *)
 (*                                                                         *)
@@ -59,7 +59,7 @@ Init ==
 
 \* Planner returns (any subset: Gemini may under-plan, even empty).
 PlanArrives(S) ==
-  /\ round < Iters /\ ~havePlan
+  /\ round < Iters /\ ~attempted
   /\ planned' = S
   /\ havePlan' = TRUE
   /\ attempted' = TRUE
@@ -69,7 +69,7 @@ PlanArrives(S) ==
 \* the original query (includeOriginal); later rounds get only the fixed
 \* expansion angles.  Dedupe against usedQueries happens at execute time.
 PlanFails ==
-  /\ round < Iters /\ ~havePlan
+  /\ round < Iters /\ ~attempted
   /\ havePlan' = TRUE
   /\ planned' = (IF round = 0 THEN FallbackAngles \cup {"O"} ELSE FallbackAngles)
   /\ attempted' = TRUE
@@ -81,11 +81,12 @@ UsePlan ==
   /\ round < Iters /\ havePlan
   /\ active' = (IF round = 0 THEN planned \cup {"O"} ELSE planned)
   /\ havePlan' = FALSE
-  /\ UNCHANGED <<round, used, planned, executed, roundsRun, emptyCount, attempted, ran>>
+  /\ planned' = {}
+  /\ UNCHANGED <<round, used, executed, roundsRun, emptyCount, attempted, ran>>
 
 \* Execute: novelty gate drops used queries, slice to roundBreadth.
 \* Workers execute a non-empty pool (a non-empty roundActions always
-\* spawns workers); the empty-pool case is the separate ExecuteEmpty.
+\* spawns workers); the empty-pool case is the separate Stop.
 Execute(S) ==
   /\ round < Iters
   /\ attempted /\ ~havePlan /\ ~ran
@@ -99,13 +100,15 @@ Execute(S) ==
 
 \* Genuine starvation: the novel pool is empty (fallback dedupe
 \* exhaustion or an empty/used-only plan through the novelty gate).
-ExecuteEmpty ==
+\* The run ends here ("no_novel_actions").  Before, it ran the round:
+\* put back executed' = {}, ran' = TRUE, round' = round, and
+\* InvRoundsNonEmpty fails.
+Stop ==
   /\ round < Iters
   /\ attempted /\ ~havePlan /\ ~ran
   /\ active \ used = {}
-  /\ executed' = {}
-  /\ ran' = TRUE
-  /\ UNCHANGED <<round, used, active, havePlan, planned, roundsRun, emptyCount, attempted>>
+  /\ round' = Iters
+  /\ UNCHANGED <<used, active, havePlan, planned, executed, roundsRun, emptyCount, attempted, ran>>
 
 \* Round completes (planning was attempted -- rounds cannot be skipped).
 FinishRound ==
@@ -125,7 +128,7 @@ Next ==
   \/ PlanFails
   \/ UsePlan
   \/ (\E S \in SUBSET (QU) : Execute(S))
-  \/ ExecuteEmpty
+  \/ Stop
   \/ FinishRound
 
 Spec == Init /\ [][Next]_vars
@@ -143,11 +146,7 @@ InvTypeOK ==
   /\ attempted \in BOOLEAN
   /\ ran \in BOOLEAN
 
-\* Every executed round runs at least one action.  Fallback starvation:
-\* after enough rounds all fixed angles are used, and a later planning
-\* exception yields an empty pool -- the round still counts toward the
-\* floor's roundsRun.  (parseActionPlan path included: an empty/used-only
-\* plan plus the novelty gate can also empty a round.)
+\* Every round that counts ran at least one action.
 InvRoundsNonEmpty == emptyCount = 0
 
 =============================================================================

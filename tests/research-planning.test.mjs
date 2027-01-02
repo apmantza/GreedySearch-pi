@@ -7,19 +7,18 @@ import {
 	DEFAULT_SYNTHESIZER,
 	RESEARCH_ENGINES,
 } from "../src/search/constants.mjs";
-import { parseActionPlan, queriesToActions, validateAction } from "../src/search/research/actions.mjs";
+import { parseActionPlan, validateAction } from "../src/search/research/actions.mjs";
 import {
-	buildFallbackQueriesFromGaps,
 	clampResearchOptions,
+	gapActions,
 	isDuplicateQuery,
-	normalizeResearchQueries,
 } from "../src/search/research/queries.mjs";
 import {
 	computeResearchFloor,
 	createQuestionLedger,
 	updateQuestionLedger,
 } from "../src/search/research/questions.mjs";
-import { jaccardSimilarity, tokenSet } from "../src/search/research/text.mjs";
+import { jaccardSimilarity, sanitizeResearchQuery, tokenSet } from "../src/search/research/text.mjs";
 import { projectCopy } from "./helpers.mjs";
 
 // ── Options ──
@@ -35,38 +34,9 @@ test("research options: clamp and fallback values", () => {
 
 // ── Queries ──
 
-test("research queries: prepend original and dedupe planned queries", () => {
-	const queries = normalizeResearchQueries(
-		{
-			queries: [
-				{ query: "  browser automation AI agents  ", researchGoal: "Compare" },
-				{ query: "browser automation AI agents", researchGoal: "duplicate" },
-				"Lightpanda browser CDP automation",
-			],
-		},
-		"AI browser research",
-		3,
-	);
-	assert.equal(queries.length, 3);
-	assert.equal(queries[0].query, "AI browser research");
-	assert.equal(queries[1].query, "browser automation AI agents");
-});
-test("research queries: fallback expansion fills requested breadth", () =>
-	assert.equal(normalizeResearchQueries(null, "Lightpanda browser", 3).length, 3));
-test("research queries: markdown links sanitized without regex", () => {
-	const queries = normalizeResearchQueries(
-		{
-			queries: [
-				"site:[GitHub](https://github.com) Lightpanda",
-				"read [official docs](https://example.com/docs) now",
-			],
-		},
-		"Lightpanda browser",
-		3,
-		{ includeOriginal: false, expand: false },
-	);
-	assert.equal(queries[0].query, "site:GitHub Lightpanda");
-	assert.equal(queries[1].query, "read official docs now");
+test("a query from Gemini: links become their text", () => {
+	assert.equal(sanitizeResearchQuery("site:[GitHub](https://github.com) Lightpanda"), "site:GitHub Lightpanda");
+	assert.equal(sanitizeResearchQuery("read [official docs](https://example.com/docs) now"), "read official docs now");
 });
 
 test("tokenSet: basic tokenization (2 tokens)", () => assert.equal(tokenSet("hello world").size, 2));
@@ -94,18 +64,12 @@ for (const [name, query, roundIndex, duplicate] of [
 		assert.equal(isDuplicateQuery(query, used, { roundIndex, originalQuery: "react hooks" }), duplicate);
 	});
 
-const fallbacks = () =>
-	buildFallbackQueriesFromGaps(
-		["API support unknown", "production usage unclear"],
-		"Lightpanda browser",
-		new Set(["lightpanda browser overview"]),
-		2,
-		1,
-	);
-test("fallback queries: generated 2 queries", () => assert.equal(fallbacks().length, 2));
-// The gap is in the goal, not in the query.
-test("fallback queries: targets identified gaps", () =>
-	assert.ok(fallbacks().some(({ researchGoal }) => /api|production/i.test(researchGoal))));
+test("open gaps: each is a search, unless an earlier one was about it", () =>
+	assert.deepEqual(
+		gapActions(["Effect on kidneys is unclear", "", "long term safety of creatine", "Dose", "Cost"], new Set(["creatine long term safety"]), 2)
+			.map(({ type, query }) => `${type}: ${query}`),
+		["search: Effect on kidneys is unclear", "search: Dose"],
+	));
 
 // ── Actions ──
 
@@ -150,16 +114,6 @@ END_JSON`,
 	);
 	assert.equal(plan.length, 2);
 });
-test("queriesToActions: converts strings and objects", () => {
-	const actions = queriesToActions([
-		"react concurrent features",
-		{ query: "vue 3 setup syntax", researchGoal: "Vue setup" },
-		"",
-	]);
-	assert.equal(actions.length, 2);
-	assert.equal(actions[0].type, "search");
-});
-
 // ── Enough? ──
 
 test("research floor: passes with evidence and citations", () => {

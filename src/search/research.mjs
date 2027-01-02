@@ -146,8 +146,11 @@ async function runRounds(state) {
 			breadth: Math.max(1, Math.ceil(breadth / 2 ** index)),
 		};
 		progress(`round-${round.number}:planning`);
-		planned ??= await planActions(state, round);
-		const actions = pickActions(state, round, planned);
+		let actions = planned ? pickActions(state, round, planned) : [];
+		if (!actions.length)
+			actions = pickActions(state, round, await planActions(state, round));
+		// A round without one would take its time, and count as research.
+		if (!actions.length) return "no_novel_actions";
 		const runs = await runActions(state, round, actions);
 		await collectSources(state, round, runs);
 		const followUps = await learnFromSources(state, round, runs);

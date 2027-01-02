@@ -15,7 +15,7 @@ java -jar ~/tla/tla2tools.jar -config ExtractorWaits.cfg     -deadlock Extractor
 java -jar ~/tla/tla2tools.jar -config ExtractorWaitsPoll.cfg -deadlock ExtractorWaits   # polling discipline: expect clean
 java -jar ~/tla/tla2tools.jar -config LifecycleOwnership.cfg -deadlock LifecycleOwnership   # lock design, budget arbitration + TTL
 java -jar ~/tla/tla2tools.jar -config RecoveryMachine.cfg    -deadlock RecoveryMachine     # expect clean
-java -jar ~/tla/tla2tools.jar -config ResearchRounds.cfg     -deadlock ResearchRounds      # expect InvRoundsNonEmpty violation
+java -jar ~/tla/tla2tools.jar -config ResearchRounds.cfg     -deadlock ResearchRounds      # expect clean
 java -jar ~/tla/tla2tools.jar -config SynthesisPipeline.cfg  SynthesisPipeline              # NO -deadlock: termination is structural
 ```
 
@@ -137,6 +137,9 @@ fallback pool.
 | Invariant           | Defect                                                                                                                        | Issue |
 | ---                 | ---                                                                                                                           | ---   |
 | `InvRoundsNonEmpty` | an empty planner response in a later round executes zero actions but still counts toward iterations and the floor's roundsRun | #76   |
+
+Fixed 2027-01-02: the run ends there instead. Put the old step back, as the
+comment at `Stop` says, and the invariant fails again.
 
 The model itself went through three refinement rounds: round-skipping,
 double-execution and premature-empty artifacts were identified as model
