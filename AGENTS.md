@@ -60,7 +60,7 @@ node bin/launch.mjs --headless
 node bin/launch.mjs --kill        # the same as visible.mjs --kill
 ```
 
-All of these are thin: `src/search/launcher.mjs` is the one place that finds, starts and stops Chrome, and searches stop it through there too. Stopping asks Chrome to close first, so that a fresh sign-in reaches the disk. `bin/launch-visible.mjs`, `bin/kill-visible.mjs` and `bin/gschrome.mjs` are older names, kept for scripts that use them.
+All of these are thin: `src/search/launcher.mjs` is the one place that finds, starts and stops Chrome, and searches stop it through there too. Stopping asks Chrome to close first, so that a fresh sign-in reaches the disk. What else listens on port 9222 is somebody else's: it is never stopped nor searched with, and the search says so (`chromePid`). `bin/launch-visible.mjs`, `bin/kill-visible.mjs` and `bin/gschrome.mjs` are older names, kept for scripts that use them.
 
 Inside Pi, user-facing commands are registered:
 

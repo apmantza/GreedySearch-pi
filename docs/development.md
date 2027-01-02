@@ -45,7 +45,8 @@ npm run check:engines -- google gemini
 ```
 
 It ends with 1 when an engine fails, and says why: a changed page, a wrong
-answer, missing sources, or a sign-in that is wanted. It uses the same Chrome
+answer, missing sources, or a sign-in that is wanted. It ends with 2 when it
+could not ask them, for example without an internet connection. It uses the same Chrome
 profile as searches, waits its turn among them, and never opens a window. Run it
 on your own machine, as the engines mostly block GitHub's servers.
 
@@ -57,7 +58,7 @@ with the paths of your checkout and of `node` (`which node`):
 [Service]
 Type=oneshot
 WorkingDirectory=/path/to/GreedySearch-pi
-ExecStart=/bin/sh -c 'out=$(/path/to/node scripts/check-engines.mjs) || notify-send "GreedySearch: an engine failed" "$(echo "$out" | grep -v ^ok)"; echo "$out"'
+ExecStart=/bin/sh -c 'out=$(/path/to/node scripts/check-engines.mjs) || notify-send "GreedySearch: engine check" "$(echo "$out" | grep -v ^ok)"; echo "$out"'
 
 # greedysearch-check.timer
 [Timer]

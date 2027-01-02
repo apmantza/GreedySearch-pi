@@ -1,8 +1,9 @@
 // Starting and stopping GreedySearch's own Chrome: the real commands, on a port and temp folder of their own, with a
 // stand-in for Chrome.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { after, before, describe, test } from "node:test";
 import { alive, ended, projectCopy } from "./helpers.mjs";
 
@@ -58,7 +59,7 @@ describe("the Chrome commands", { skip: process.platform === "win32" }, () => {
 	const pidFile = copy.path("greedysearch-chrome.pid");
 	const chromes = new Set();
 
-	const run = (command, { as = chrome, visible, node = "" } = {}) => {
+	const run = (command, { as = chrome, visible, node = "", tmp = copy.path(), env = {} } = {}) => {
 		const [name, ...args] = command.split(" ");
 		const { status, stdout, stderr } = spawnSync(process.execPath, [copy.path("bin", `${name}.mjs`), ...args], {
 			encoding: "utf8",
@@ -67,15 +68,19 @@ describe("the Chrome commands", { skip: process.platform === "win32" }, () => {
 				...process.env,
 				CHROME_PATH: as,
 				CLOSED_PROPERLY: closed,
-				TMPDIR: copy.path(),
+				TMPDIR: tmp,
 				GREEDY_SEARCH_VISIBLE: visible ? "1" : "",
 				NODE_OPTIONS: node,
+				...env,
 			},
 		});
 		const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0;
 		if (pid) chromes.add(pid);
 		return { status, pid, said: stdout + stderr };
 	};
+	// The system's tools for finding processes say nothing.
+	const without = (name) =>
+		`--import=data:text/javascript,${encodeURIComponent(`import c from"node:child_process";import{syncBuiltinESMExports as s}from"node:module";c.${name}=()=>"";s()`)}`;
 	const headless = (pid) =>
 		spawnSync("ps", ["-p", String(pid), "-o", "args="], { encoding: "utf8" }).stdout.includes("--headless");
 	after(() => {
@@ -157,6 +162,97 @@ describe("the Chrome commands", { skip: process.platform === "win32" }, () => {
 			const { pid } = run("launch --headless");
 			assert.match(run(command).said, new RegExp(`\\b${pid}\\b`));
 		});
+
+	// What a search does to have Chrome run.
+	writeFileSync(
+		copy.path("bin", "search.mjs"),
+		`import { ensureChrome } from "../src/search/chrome.mjs";\nawait ensureChrome().catch((error) => { console.log(error.message); process.exitCode = 1; });`,
+	);
+
+	// Recurrence (2027-01-02): every search ended the program it found on the port with SIGKILL, and launch.mjs did too.
+	// That may be somebody's own browser.
+	describe("with another program on the port", () => {
+		let other;
+		before(async () => {
+			await reset();
+			const server = `require("http").createServer((q, r) => r.end("{}")).listen(${PORT}, () => console.log("up"))`;
+			other = spawn(process.execPath, ["-e", server], { stdio: ["ignore", "pipe", "inherit"] });
+			await once(other.stdout, "data");
+		});
+		after(() => other.kill());
+		for (const command of ["launch --headless", "visible", "launch --kill", "launch --status", "search"])
+			test(`${command}: leaves it alone and says so`, async () => {
+				const { status, said } = run(command);
+				await new Promise((resolve) => setTimeout(resolve, 100));
+				assert.ok(alive(other.pid) && other.signalCode === null, "it was ended");
+				assert.equal(status, 1, said);
+				assert.match(said, new RegExp(`^Another program uses port ${PORT} \\(pid ${other.pid}\\).*\\n$`));
+			});
+		test("also when the system does not say which program it is", () => {
+			const { status, said } = run("launch --headless", { node: without("execSync") });
+			assert.equal(status, 1);
+			assert.match(said, /^Another program uses port \d+, which/);
+		});
+	});
+
+	test("launch --kill: stops the Chrome that it started, also when its command line cannot be read", async () => {
+		await reset();
+		const { pid } = run("launch --headless");
+		const { said } = run("launch --kill", { node: without("execFileSync") });
+		await ended(pid);
+		assert.ok(!alive(pid), said);
+	});
+
+	test("launch --kill: stops a Chrome that has not opened its port yet", async () => {
+		await reset();
+		const early = spawn(script("early", `exec "${process.execPath}" -e "setTimeout(() => {}, 60000)" -- "$@"`), [
+			`--remote-debugging-port=${PORT}`,
+			`--user-data-dir=${copy.path("greedysearch-chrome-profile")}`,
+		]);
+		await once(early, "spawn");
+		writeFileSync(pidFile, String(early.pid));
+		const over = once(early, "exit");
+		try {
+			assert.match(run("launch --kill").said, new RegExp(`Stopped Chrome \\(pid ${early.pid}\\)`));
+		} finally {
+			early.kill("SIGKILL");
+		}
+		assert.equal((await over)[1], "SIGKILL");
+	});
+
+	test("a Chrome of ours that was started with another temp folder is used, and can be stopped", async () => {
+		await reset();
+		const { pid } = run("launch --headless");
+		mkdirSync(copy.path("elsewhere", "greedysearch-chrome-profile"), { recursive: true });
+		const tmp = copy.path("elsewhere");
+		assert.match(run("launch --headless", { tmp }).said, new RegExp(`already running \\(pid ${pid}\\)`));
+		assert.match(run("launch --kill", { tmp }).said, new RegExp(`Stopped Chrome \\(pid ${pid}\\)`));
+	});
+
+	// Recurrence: 0 is documented as "never", and counted as not set.
+	for (const [limit, restarts] of [["", true], ["0", false], ["30", false]])
+		test(`search: idle for 10 minutes with a limit of "${limit}": ${restarts ? "a new" : "the same"} Chrome`, async () => {
+			await reset();
+			const { pid } = run("launch --headless");
+			writeFileSync(copy.path("greedysearch-chrome-last-activity"), String(Date.now() - 600_000));
+			assert.equal(run("search", { env: { GREEDY_SEARCH_IDLE_TIMEOUT_MINUTES: limit } }).pid !== pid, restarts);
+		});
+
+	test("search: the time that an earlier Chrome was idle does not count for a new one", async () => {
+		await reset();
+		run("launch --headless");
+		writeFileSync(copy.path("greedysearch-chrome-last-activity"), String(Date.now() - 600_000));
+		run("launch --kill");
+		const { pid } = run("launch --headless");
+		assert.equal(run("search").pid, pid);
+	});
+
+	test("search: changes a Chrome of the other kind, but not within a research run", async () => {
+		await reset();
+		const { pid } = run("visible");
+		assert.equal(run("search", { env: { GREEDY_SEARCH_RESEARCH_CHILD: "1" } }).pid, pid);
+		assert.ok(headless(run("search").pid));
+	});
 
 	// Recurrence (2027-01-01): with the screen locked, a visible Chrome on Wayland never opens its port. The launchers
 	// gave up on it but left it running on the shared profile, and the next headless search could not start.

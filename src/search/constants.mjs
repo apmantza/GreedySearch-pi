@@ -16,6 +16,8 @@ export const GREEDY_PROFILE_DIR = `${tmpdir().replaceAll("\\", "/")}/greedysearc
 export const ACTIVE_PORT_FILE = `${GREEDY_PROFILE_DIR}/DevToolsActivePort`;
 export const PAGES_CACHE = `${tmpdir().replaceAll("\\", "/")}/cdp-pages.json`;
 export const CHROME_MODE_FILE = `${tmpdir().replaceAll("\\", "/")}/greedysearch-chrome-mode`;
+/** When a search last used Chrome. */
+export const ACTIVITY_FILE = `${tmpdir().replaceAll("\\", "/")}/greedysearch-chrome-last-activity`;
 export const VISIBLE_RECOVERY_LOG = `${tmpdir().replaceAll("\\", "/")}/greedysearch-visible-recovery.jsonl`;
 
 // ── User config: ~/.pi/greedyconfig ────────────────────────────────────────

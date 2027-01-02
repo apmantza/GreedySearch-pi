@@ -15,7 +15,7 @@ writeFileSync(
 	copy.path("src", "search", "chrome.mjs"),
 	`import { appendFileSync } from "node:fs";
 	export const probeGreedyChrome = async () => process.env.WAS_RUNNING === "1";
-	export const ensureChrome = async () => ${said(`"start, visible: " + process.env.GREEDY_SEARCH_VISIBLE`)};
+	export const ensureChrome = async () => { if (process.env.NO_CHROME) throw new Error("Chrome not found."); ${said(`"start, visible: " + process.env.GREEDY_SEARCH_VISIBLE`)}; };
 	export const openNewTab = async (url) => url;
 	export const closeTab = async (tab) => ${said(`"close " + tab`)};`,
 );
@@ -30,13 +30,17 @@ const RIGHT = answers("John Jumper and others", [{ url: "https://example.com" }]
 const NO_SOURCES = answers("John Jumper and others");
 const FILES = ["perplexity", "google-ai", "chatgpt", "gemini", "semantic-scholar"];
 
+/** In place of the system's name lookup, so that these tests need no connection. */
+const dns = (lookup) =>
+	`--import=data:text/javascript,${encodeURIComponent(`import d from"node:dns/promises";import{syncBuiltinESMExports as s}from"node:module";d.lookup=${lookup};s()`)}`;
+
 /** Runs the check with these engines' answers in place of right ones. */
 function check(args = [], changed = {}, env = {}) {
 	for (const file of FILES) writeFileSync(copy.path("extractors", `${file}.mjs`), changed[file] ?? RIGHT);
 	writeFileSync(log, "");
 	const { status, stdout } = spawnSync(process.execPath, [copy.path("scripts", "check-engines.mjs"), ...args], {
 		encoding: "utf8",
-		env: { ...process.env, ...env },
+		env: { ...process.env, NODE_OPTIONS: dns("async()=>{}"), ...env },
 	});
 	return { status, failed: stdout.match(/^FAILED.*/gm) ?? [], lines: stdout.trim().split("\n"), log: readFileSync(log, "utf8") };
 }
@@ -77,4 +81,18 @@ test("only the named engines, by any name, and a Chrome that already ran stays",
 test("an unknown engine is refused before anything starts", () => {
 	const { status, log } = check(["gogle"]);
 	assert.deepEqual([status, log], [2, ""]);
+});
+
+// Recurrence: a timer that catches up when the computer wakes reported every engine as broken.
+test("no connection: says so, blames no engine and starts nothing", () => {
+	const { status, lines, log } = check([], {}, { NODE_OPTIONS: dns('async()=>{throw new Error("ENOTFOUND")}') });
+	assert.deepEqual([status, lines, log], [2, ["Nothing was checked: there is no internet connection."], ""]);
+});
+
+test("one engine's address is gone: the engines are still asked", () =>
+	assert.equal(check([], {}, { NODE_OPTIONS: dns('async(h)=>{if(h.includes("perplexity"))throw 1}') }).lines.length, FILES.length));
+
+test("no Chrome: says why", () => {
+	const { status, lines } = check([], {}, { NO_CHROME: "1" });
+	assert.deepEqual([status, lines], [2, ["Nothing was checked: Chrome not found."]]);
 });

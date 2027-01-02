@@ -5,9 +5,10 @@
 //   node scripts/check-engines.mjs google gem   # only these
 //
 // Asks each engine the same question, in headless Chrome and one at a time, and
-// ends with 1 when one fails. It never opens a window, so it can run on a
+// ends with 1 when one fails, or 2 when it could not ask. It never opens a window, so it can run on a
 // schedule (see docs/development.md); a search would retry in a visible Chrome.
 
+import { lookup } from "node:dns/promises";
 import { ENGINE_NAMES, ENGINES, findEngine } from "../src/engines.mjs";
 import {
 	closeTab,
@@ -60,11 +61,22 @@ delete process.env.GREEDY_SEARCH_ALWAYS_VISIBLE;
 process.env.GREEDY_SEARCH_HEADLESS = "1";
 process.env.GREEDY_SEARCH_CHILD_STDERR = "0";
 
+/** On stdout as well as the results: a notification shows what is there. */
+function notChecked(why) {
+	console.log(`Nothing was checked: ${why}`);
+	process.exit(2);
+}
+
+const engines = asked.length > 0 ? asked.map(findEngine) : ENGINE_NAMES;
+await Promise.any(
+	engines.map((engine) => lookup(new URL(ENGINES[engine].url).hostname)),
+).catch(() => notChecked("there is no internet connection."));
+
 await takeTurn();
 const wasRunning = await probeGreedyChrome();
-await ensureChrome();
+await ensureChrome().catch((error) => notChecked(error.message));
 let failed = false;
-for (const engine of asked.length > 0 ? asked.map(findEngine) : ENGINE_NAMES) {
+for (const engine of engines) {
 	const started = Date.now();
 	const problem = await check(engine);
 	const seconds = Math.round((Date.now() - started) / 1000);

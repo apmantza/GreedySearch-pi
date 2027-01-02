@@ -4,7 +4,7 @@ GreedySearch uses a dedicated Chrome profile and debug port. It must not attach
 to your normal Chrome profile.
 
 - Profile: OS temp directory `greedysearch-chrome-profile`
-- Port: `9222`
+- Port: `9222`. When another program uses it, searches say so and leave it alone.
 - Default mode: headless
 
 ## One search at a time
@@ -31,8 +31,10 @@ does not take one.
 
 - `GREEDY_SEARCH_VISIBLE` — set `1` to show Chrome instead of headless.
 - `GREEDY_SEARCH_ALWAYS_VISIBLE` — set `1` to force visible mode for all runs.
-- `GREEDY_SEARCH_IDLE_TIMEOUT_MINUTES` — headless idle cleanup timeout;
-  default `5`.
+- `GREEDY_SEARCH_IDLE_TIMEOUT_MINUTES` — a search starts a new
+  headless Chrome when the last one was used longer ago than this; default `5`,
+  `0` for never. `GREEDY_SEARCH_VISIBLE_IDLE_TIMEOUT_MINUTES` is the same for a
+  visible one; default `60`.
 - `GREEDY_SEARCH_TIMEOUT_MS` — how long a search from Pi, Pi Roam or the MCP
   server may run, in milliseconds and not counting its wait; default 5 minutes.
   Raise it for `deep` research, which can need longer.

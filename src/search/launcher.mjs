@@ -10,13 +10,12 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
-	unlinkSync,
+	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { platform } from "node:os";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import {
-	clearMetadata,
 	forceKillProcess,
 	getPortPid,
 	isChromeHeadless,
@@ -26,6 +25,7 @@ import {
 } from "./browser-lifecycle.mjs";
 import {
 	ACTIVE_PORT_FILE,
+	ACTIVITY_FILE,
 	CHROME_MODE_FILE,
 	GREEDY_PORT,
 	GREEDY_PROFILE_DIR,
@@ -128,16 +128,32 @@ async function askChrome(timeoutMs = 1500) {
 	}
 }
 
-/** Chrome's process id: what listens on the port, or else the one we started, if it still is a Chrome of ours. */
-function chromePid() {
-	const listener = getPortPid();
-	if (listener) return listener;
+/** Whether this process is a GreedySearch Chrome, perhaps one whose profile is in another temp folder. */
+const isOurs = (pid) => verifyBrowserProcess(pid, basename(GREEDY_PROFILE_DIR));
+
+function startedPid() {
 	try {
-		const pid = Number.parseInt(readFileSync(PID_FILE, "utf8"), 10);
-		return verifyBrowserProcess(pid, GREEDY_PROFILE_DIR) ? pid : null;
+		return Number.parseInt(readFileSync(PID_FILE, "utf8"), 10) || null;
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * @returns {Promise<number|null>} the process id of GreedySearch's Chrome, or null when it does not run
+ * @throws when another program has its port: that one is neither ours to stop nor ours to search with
+ */
+async function chromePid() {
+	const listener = getPortPid();
+	const started = startedPid();
+	if (listener && (listener === started || isOurs(listener))) return listener;
+	// Without a listener it may still be starting, or the system did not say who listens.
+	if (!listener && started && isOurs(started)) return started;
+	if (listener || (await askChrome()))
+		throw new Error(
+			`Another program uses port ${GREEDY_PORT}${listener ? ` (pid ${listener})` : ""}, which GreedySearch needs for its own Chrome. Close that program, then try again.`,
+		);
+	return null;
 }
 
 /** Asks Chrome to close itself. */
@@ -161,10 +177,10 @@ async function askToClose() {
 /**
  * Stops Chrome: asks it to close, and ends it by force when it does not.
  * @returns {Promise<number|null>} the process id it had, or null when there was none
- * @throws when it still runs after that
+ * @throws when it still runs after that, or when another program has its port
  */
 export async function stopChrome() {
-	const pid = chromePid();
+	const pid = await chromePid();
 	if (pid) {
 		if (await askToClose()) {
 			const deadline = Date.now() + CLOSE_MS;
@@ -175,13 +191,11 @@ export async function stopChrome() {
 		const deadline = Date.now() + CLOSE_MS;
 		while (processExists(pid) && Date.now() < deadline) await pause(50);
 		// Asked this way because a process that has ended keeps its id until its parent takes note of it.
-		if (getPortPid() === pid || verifyBrowserProcess(pid, GREEDY_PROFILE_DIR))
+		if (getPortPid() === pid || isOurs(pid))
 			throw new Error(`Could not stop Chrome (pid ${pid}).`);
 	}
-	clearMetadata();
-	try {
-		unlinkSync(ACTIVE_PORT_FILE);
-	} catch {}
+	for (const file of [PID_FILE, CHROME_MODE_FILE, ACTIVITY_FILE, ACTIVE_PORT_FILE])
+		rmSync(file, { force: true });
 	return pid;
 }
 
@@ -205,10 +219,9 @@ async function waitUntilReady(timeoutMs) {
 
 /** Starts Chrome in the mode asked for, unless it runs in that mode already. Throws when it does not start. */
 async function startChrome({ visible }) {
-	const running = chromePid();
+	const running = await chromePid();
 	if (running) {
-		const ours = verifyBrowserProcess(running, GREEDY_PROFILE_DIR);
-		if (ours && isChromeHeadless() === !visible && (await waitUntilReady(5000))) {
+		if (isChromeHeadless() === !visible && (await waitUntilReady(5000))) {
 			console.log(`GreedySearch Chrome already running (pid ${running}).`);
 			return;
 		}
@@ -243,7 +256,7 @@ async function startChrome({ visible }) {
 }
 
 async function showStatus() {
-	const pid = chromePid();
+	const pid = await chromePid();
 	if (!pid) return console.log("GreedySearch Chrome is not running.");
 	const mode = isChromeHeadless() ? "headless" : "visible";
 	console.log(`Running — ${mode}, pid ${pid}, port ${GREEDY_PORT}`);
