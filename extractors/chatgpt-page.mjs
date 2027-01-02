@@ -2,6 +2,29 @@
 //
 // These are expressions to run in the page.
 
+// Signed in, the question goes in an editor; signed out, in a plain text box.
+export const SIGNED_IN_INPUT = "div.ProseMirror";
+export const SIGNED_OUT_INPUT = 'textarea[name="prompt"]';
+export const SIGNED_OUT_SEND = 'button[aria-label="Send message"]';
+
+/**
+ * Resolves with the kind of page it is once it takes a question: "signed-in" or
+ * "signed-out", or "" at the deadline. The signed-out text box is there before
+ * the page's scripts are; these switch its send button on (seen 2027-01-02). In
+ * case that waits for text, as it once did, the box alone will do after 3s.
+ */
+export const waitForInput = (timeoutMs) => `new Promise((resolve) => {
+	const started = Date.now();
+	(function look() {
+		const waited = Date.now() - started;
+		if (document.querySelector('${SIGNED_IN_INPUT}')) return resolve('signed-in');
+		const ready = document.querySelector('${SIGNED_OUT_SEND}')?.disabled === false || waited > 3000;
+		if (ready && document.querySelector('${SIGNED_OUT_INPUT}')) return resolve('signed-out');
+		if (waited > ${timeoutMs}) return resolve('');
+		setTimeout(look, 100);
+	})();
+})`;
+
 // Anonymous-chat response locator. The anonymous /uc/ surface renders the
 // conversation as a list of semantic turns: <li data-message-role="user">
 // for the query and <li data-message-role="assistant"

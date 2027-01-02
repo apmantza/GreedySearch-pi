@@ -13,7 +13,11 @@ import {
 	ANONYMOUS_ANSWER,
 	OPEN_ANSWER_MENU,
 	readSources,
+	SIGNED_IN_INPUT,
+	SIGNED_OUT_INPUT,
+	SIGNED_OUT_SEND,
 	waitForAnonymousAnswer,
+	waitForInput,
 } from "./chatgpt-page.mjs";
 import {
 	buildEnvelope,
@@ -32,7 +36,6 @@ import {
 	prepareArgs,
 	uniqueSources,
 	validateQuery,
-	waitForSelector,
 	waitForStreamComplete,
 } from "./common.mjs";
 import { ENGINES } from "../src/engines.mjs";
@@ -46,11 +49,8 @@ const GLOBAL_VAR = "__chatgptClipboard";
 //     `<textarea name="prompt">` and render the conversation as a list of
 //     `<li data-message-role="user|assistant">` turns; the assistant turn
 //     carries `data-message-complete` once streaming finishes.
-// The dispatch happens in main() based on which selector resolves first.
-const PROSE_SELECTOR = "div.ProseMirror";
-const LANDING_TEXTAREA_SELECTOR = 'textarea[name="prompt"]';
+// main() takes the one whose input box is there first.
 const SEND_SELECTOR = 'button[data-testid="send-button"]';
-const LANDING_SEND_SELECTOR = 'button[aria-label="Send message"]';
 const SIGN_IN_ERROR =
 	"ChatGPT requires sign-in — it is not answering signed-out questions right now, possibly because of a limit on free answers. Sign in once via /greedy-visible (or `node bin/visible.mjs`), which the shared Chrome profile remembers, or try again later.";
 const COPY_SELECTOR = 'button[data-testid="copy-turn-action-button"]';
@@ -92,7 +92,7 @@ async function typeAndSubmit(tab, query) {
 	// page uses a plain <textarea name="prompt"> until the user signs in;
 	// typing into it raises a sign-in modal mid-flow (handled by the
 	// caller, which surfaces `blockedBy: "login-required"`).
-	const targetSelector = PROSE_SELECTOR;
+	const targetSelector = SIGNED_IN_INPUT;
 	await cdp(["click", tab, targetSelector]);
 	await new Promise((r) => setTimeout(r, jitter(200)));
 
@@ -149,13 +149,13 @@ async function typeAndSubmit(tab, query) {
 async function typeAndSubmitLanding(tab, query) {
 	const code = `
 		(() => {
-			const ta = document.querySelector('${LANDING_TEXTAREA_SELECTOR}');
+			const ta = document.querySelector('${SIGNED_OUT_INPUT}');
 			if (!ta) return 'no-textarea';
 			ta.focus();
 			const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
 			setter.call(ta, ${JSON.stringify(query)});
 			ta.dispatchEvent(new Event('input', { bubbles: true }));
-			const send = document.querySelector('${LANDING_SEND_SELECTOR}')
+			const send = document.querySelector('${SIGNED_OUT_SEND}')
 				|| Array.from(document.querySelectorAll('button')).find(b => b.getAttribute('aria-label') === 'Send message');
 			if (!send) return 'no-send';
 			if (send.disabled) return 'send-disabled';
@@ -564,26 +564,9 @@ async function main() {
 		}
 
 		logStage(env, "input-wait", startTime);
-		// Two distinct chat surfaces on chatgpt.com:
-		//   * Signed-in: ProseMirror editor + `data-message-author-role`
-		//     assistant messages + `button[data-testid="send-button"]`.
-		//   * Anonymous /uc/<uuid>: plain <textarea name="prompt"> +
-		//     `button[aria-label="Send message"]` + turns rendered as
-		//     `li[data-message-role="assistant"]`.
-		// Try the signed-in selector first; fall back to the textarea
-		// when the user is anonymous. The dispatch flag (`usedLandingInput`)
-		// picks the right type/submit/wait/extract path downstream.
-		let inputReady = await waitForSelector(tab, PROSE_SELECTOR, 8000, 400);
-		let usedLandingInput = false;
-		if (!inputReady) {
-			inputReady = await waitForSelector(
-				tab,
-				LANDING_TEXTAREA_SELECTOR,
-				4000,
-				400,
-			);
-			usedLandingInput = !!inputReady;
-		}
+		const page = await cdp(["eval", tab, waitForInput(12000)], 17000);
+		const inputReady = page !== "";
+		const usedLandingInput = page === "signed-out";
 		env.inputReady = inputReady;
 		env.usedLandingInput = usedLandingInput;
 		if (!inputReady) {

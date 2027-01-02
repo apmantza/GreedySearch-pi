@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
-import { OPEN_ANSWER_MENU, readSources, waitForAnonymousAnswer } from "../extractors/chatgpt-page.mjs";
+import { OPEN_ANSWER_MENU, readSources, waitForAnonymousAnswer, waitForInput } from "../extractors/chatgpt-page.mjs";
 
 const wait = (html, timeoutMs) =>
 	new JSDOM(html, { runScripts: "outside-only" }).window.eval(waitForAnonymousAnswer(timeoutMs));
@@ -68,3 +68,24 @@ test("ChatGPT: reads the source panel, then the links in the answer", async () =
 });
 test("ChatGPT: a panel that does not open still leaves the links in the answer", async () =>
 	assert.deepEqual(JSON.parse(await page(cited("")).eval(readSources(50))).map(({ url }) => url), ["https://a.example/in-answer"]));
+
+// Recurrence: each signed-out question first waited 8 seconds for the box that only signed-in pages have.
+test("ChatGPT: whichever box for the question comes first is used", async () => {
+	const box = (state) => `<form><textarea name="prompt"></textarea><button aria-label="Send message" ${state}></button></form>`;
+	const look = async (html, { later, timeoutMs = 5000 } = {}) => {
+		const { window } = new JSDOM(html, { runScripts: "outside-only" });
+		if (later) setTimeout(() => later(window.document), 150);
+		const started = Date.now();
+		const page = await window.eval(waitForInput(timeoutMs));
+		return [page, Math.round((Date.now() - started) / 1000)];
+	};
+	assert.deepEqual(await look(box("")), ["signed-out", 0]);
+	const editor = (document) => document.body.insertAdjacentHTML("beforeend", '<div class="ProseMirror"></div>');
+	assert.deepEqual(await look(nav, { later: editor }), ["signed-in", 0]);
+	// Before the page's scripts are there, a question would be lost.
+	const scriptsReady = (document) => { document.querySelector("button").disabled = false; };
+	assert.deepEqual(await look(box("disabled"), { timeoutMs: 100 }), ["", 0]);
+	assert.deepEqual(await look(box("disabled"), { later: scriptsReady }), ["signed-out", 0]);
+	assert.deepEqual(await look(box("disabled")), ["signed-out", 3]);
+	assert.deepEqual(await look(nav, { timeoutMs: 100 }), ["", 0]);
+});
