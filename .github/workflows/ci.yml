@@ -58,7 +58,8 @@ jobs:
         run: npm pack
 
       - name: The package has what package.json lists
-        run: node scripts/check-package.mjs
+        shell: bash
+        run: npm pack --dry-run --json | node scripts/check-package.mjs
 
       - name: Install from tarball (simulates pi install npm:...)
         shell: bash

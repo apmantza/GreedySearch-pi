@@ -114,7 +114,8 @@ jobs:
 
       - name: The package has what package.json lists
         if: steps.meta.outputs.needs_npm_publish == 'true'
-        run: node scripts/check-package.mjs
+        shell: bash
+        run: npm pack --dry-run --json | node scripts/check-package.mjs
 
       - name: Dry-run publish (validates tarball)
         if: steps.meta.outputs.needs_npm_publish == 'true'
