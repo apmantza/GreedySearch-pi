@@ -36,10 +36,13 @@ does not take one.
   `0` for never. `GREEDY_SEARCH_VISIBLE_IDLE_TIMEOUT_MINUTES` is the same for a
   visible one; default `60`.
 - `GREEDY_SEARCH_TIMEOUT_MS` — how long a search from Pi, Pi Roam or the MCP
-  server may run, in milliseconds and not counting its wait; default 5 minutes.
+  server may run, in milliseconds and not counting its wait for other searches;
+  default 5 minutes. A search ends its steps in time to give the answers it has,
+  also on the command line. Research does not.
   Raise it for `deep` research, which can need longer.
 - `GREEDY_SEARCH_CHALLENGE_WAIT_MS` — how long a search waits for you to solve
-  a challenge in the window it opened; default 2 minutes.
+  a challenge in the window it opened; default 2 minutes, or less when the time
+  limit is near.
 - `GREEDY_SEARCH_LOCALE` — default result language; default `en`.
 - `CHROME_PATH` — Chrome/Chromium executable path; auto-detected by default.
 

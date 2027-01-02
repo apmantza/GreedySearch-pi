@@ -134,6 +134,7 @@ Important behavior:
 
 - Each blocked engine gets two tries in the window. When it is still blocked, the search waits up to two minutes (`GREEDY_SEARCH_CHALLENGE_WAIT_MS`) for somebody to solve the challenge, and then asks once more.
 - `src/search/challenge-detect.mjs` looks at the page for that, not at cookies: Cloudflare's are hidden from the page's own scripts.
+- All of it ends in time for the other engines' answers (`src/time-limit.mjs`): with too little time left, an engine is not asked again and nobody is waited for.
 - Recovery can run even in `fast` mode because a blocked search otherwise returns no result.
 - If nobody solved it, leave visible Chrome open and return a clear rerun instruction instead of killing the browser. In every other case the search goes back to headless and closes its tabs.
 - When no window can open, as on a server without a screen, the other engines' answers still come back.

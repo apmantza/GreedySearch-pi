@@ -47,6 +47,8 @@
 
 ### Fixed
 
+- **A blocked engine no longer costs the other engines' answers** (`src/time-limit.mjs`) — trying it again in a window could take eight minutes, and Pi stops a search after five, answers and all. A search now knows its limit, and ends each step in time to answer (#57).
+
 - **Engines no longer fight over the tab in front** (`bin/cdp.mjs`) — Chrome draws only that one, and ChatGPT and Gemini stop writing in any other, so each kept putting its own in front and taking it from the other. Now every tab behaves as if it were in front (#74).
 
 - **ChatGPT answers 8 seconds sooner when signed out** (`extractors/chatgpt-page.mjs`) — each question first waited those 8 seconds for an input box that only signed-in pages have.
