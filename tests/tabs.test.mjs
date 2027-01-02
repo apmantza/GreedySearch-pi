@@ -19,10 +19,12 @@ const results = {
 /** Chrome's debugging port: answers each call, and notes them. */
 async function chrome() {
 	const calls = [];
+	const sockets = [];
 	const server = http.createServer().on("upgrade", (req, socket) => {
 		const accept = createHash("sha1").update(`${req.headers["sec-websocket-key"]}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
 		socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
 		socket.on("error", () => {});
+		sockets.push(socket);
 		socket.on("data", (data) => {
 			// Every message from a client is masked; those here are under 64 KB.
 			for (let at = 0; at + 6 <= data.length; ) {
@@ -42,13 +44,17 @@ async function chrome() {
 		});
 	});
 	await once(server.listen(0, "127.0.0.1"), "listening");
-	return { calls, server, port: server.address().port };
+	const quit = () => {
+		for (const socket of sockets) socket.destroy();
+		server.close();
+	};
+	return { calls, quit, port: server.address().port };
 }
 
 // Recurrence (#74): Chrome draws only the tab in front, and Gemini stopped after 80 characters in any other. ChatGPT and
 // Gemini each kept putting their own tab in front, and took it from one another.
 test("a tab behaves as the one in front, before anything is done in it", async (t) => {
-	const { calls, server, port } = await chrome();
+	const { calls, quit, port } = await chrome();
 	const dir = tempDir();
 	const profile = join(dir, "profile");
 	mkdirSync(profile);
@@ -62,11 +68,8 @@ test("a tab behaves as the one in front, before anything is done in it", async (
 		await once(child, "close");
 		return said.trim();
 	};
-	t.after(async () => {
-		await cdp("stop");
-		server.closeAllConnections();
-		server.close();
-	});
+	// The program ends with Chrome.
+	t.after(quit);
 	await cdp("list");
 	assert.equal(await cdp("evalraw", TAB, "Page.reload"), "{}");
 	const inTab = calls.filter((call) => call.sessionId === "s1");
