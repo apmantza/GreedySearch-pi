@@ -20,13 +20,13 @@ export async function askEngines(
 	query,
 	{ short = false, locale, fast = false } = {},
 ) {
-	const ask = async (engine, tab, timeLimitMs) => {
+	const ask = async (engine, tab, limits) => {
 		try {
 			const answer = await runExtractor(engine, query, {
 				tab,
 				short,
-				timeLimitMs,
 				locale,
+				...limits,
 			});
 			progress(engine, "done");
 			return { engine, ...answer };
@@ -49,7 +49,11 @@ export async function askEngines(
 	try {
 		answers = await Promise.all(
 			engines.map((engine, i) =>
-				ask(engine, tabs[i], fast ? ENGINES[engine].fastTimeLimitMs : undefined),
+				ask(
+					engine,
+					tabs[i],
+					fast ? { timeLimitMs: ENGINES[engine].fastTimeLimitMs } : {},
+				),
 			),
 		);
 	} finally {

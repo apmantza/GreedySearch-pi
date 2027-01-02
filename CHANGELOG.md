@@ -11,6 +11,7 @@
 ### Changed
 
 - **A much smaller install** (`src/search/pdf.mjs`) — 32 MB instead of 149 MB: PDFs are read with `unpdf` instead of `pdf-parse`, which brought a 58 MB drawing library along. Nothing is lost from the text.
+- **Shorter docs, each for one reader** — the README has only what the tool is and how to start; setup, troubleshooting, engines and inner workings have a page each in `docs/`, and `AGENTS.md` keeps the rules and says what to read.
 
 - **Tests are split by area and run with `node --test`** (`tests/`, `package.json`, `.github/workflows/ci.yml`) — `npm test` runs the ones that need neither Chrome nor the internet, in seconds; `npm run test:live` asks the real engines, without touching `~/.pi/greedyconfig`. They replace `test.mjs`, `test.sh` and `scripts/run-tests.ps1`, whose shell half still tested removed engines and commands. The package no longer ships its tests.
 
@@ -51,6 +52,7 @@
 
 - **Addresses in private networks are refused everywhere** (`src/search/fetch-source.mjs`) — one that was refused over HTTP was then opened in Chrome, and a PDF could redirect to one.
 - **arXiv papers are read as PDFs** — only links that end in `.pdf` were; others were opened in Chrome, which has no text for them.
+- **A blocked engine no longer costs the other engines' answers** (`src/time-limit.mjs`) — trying it again in a window could take eight minutes, and Pi stops a search after five, answers and all. A search now knows its limit, and ends each step in time to answer (#57).
 
 - **Engines no longer fight over the tab in front** (`bin/cdp.mjs`) — Chrome draws only that one, and ChatGPT and Gemini stop writing in any other, so each kept putting its own in front and taking it from the other. Now every tab behaves as if it were in front (#74).
 

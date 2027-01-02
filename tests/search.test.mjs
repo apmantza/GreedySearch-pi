@@ -36,7 +36,7 @@ standIn(
 	export const closeTab = async (tab) => log("close", tab);
 	export const closeTabs = async (tabs) => { for (const tab of tabs) await closeTab(tab); };`,
 );
-standIn("challenge-detect.mjs", `export const waitForChallengeCleared = async (tab) => (log("wait", tab), process.env.SOLVED === "1");`);
+standIn("challenge-detect.mjs", `export const waitForChallengeCleared = async (tab, { atMostMs }) => (log("wait", tab, atMostMs), process.env.SOLVED === "1");`);
 standIn("turn.mjs", "export const takeTurn = async () => {};");
 standIn("minimize.mjs", `export const minimizeViaCDP = async () => log("minimize");`);
 standIn("research.mjs", `export const runResearchMode = async (options) => (log("research", options), {});`);
@@ -54,7 +54,8 @@ for (const file of ["perplexity", "google-ai", "chatgpt", "gemini", "semantic-sc
 		log("ask", ${JSON.stringify(file)}, query, process.argv.slice(3), process.env.GREEDY_SEARCH_VISIBLE === "1" ? "visible" : "headless");
 		const turns = JSON.parse(process.env.ANSWERS || "{}")["${file}"] ?? ["ok"];
 		const blockedBy = turns[Math.min(before, turns.length - 1)];
-		if (blockedBy === "ok") console.log(JSON.stringify({ answer: "${file} says hi", sources: [] }));
+		if (blockedBy === "slow") setTimeout(() => {}, 10_000);
+		else if (blockedBy === "ok") console.log(JSON.stringify({ answer: "${file} says hi", sources: [] }));
 		else {
 			console.log(JSON.stringify({ error: blockedBy, _envelope: { blockedBy } }));
 			console.error("Error: " + blockedBy);
@@ -65,6 +66,13 @@ for (const file of ["perplexity", "google-ai", "chatgpt", "gemini", "semantic-sc
 // So short that only an engine that is given its full time answers.
 const engines = copy.path("src", "engines.mjs");
 writeFileSync(engines, readFileSync(engines, "utf8").replaceAll("fastTimeLimitMs: 35_000", "fastTimeLimitMs: 1"));
+
+// And an engine that is asked again leaves 1.5 seconds rather than a minute.
+const timeLimit = copy.path("src", "time-limit.mjs");
+writeFileSync(
+	timeLimit,
+	readFileSync(timeLimit, "utf8").replace("= 60_000", "= 1500").replace("= 30_000", "= 500").replace("= 10_000", "= 300"),
+);
 
 /** Runs the program. `did(what)` gives what the stand-ins of that name were told, in order. */
 function search(args, { input = "", env = {} } = {}) {
@@ -217,6 +225,37 @@ for (const engine of ["perplexity", "all"]) {
 			if (engine === "all") assert.equal(run.json.gemini.answer, "gemini says hi");
 		});
 }
+
+// Recurrence (#57): trying a blocked engine again could take eight minutes. Pi stops a search after five, and then the
+// answers of the other engines were lost too.
+for (const [name, turns, limitMs, modes] of [
+	["a blocked engine that hangs in the window", [CHECK, "slow"], 5000, ["headless", "visible"]],
+	["an engine that hangs the second time", [CHECK, CHECK, "slow"], 5000, ["headless", "visible", "visible"]],
+	["an engine that hangs from the start", ["slow"], 3000, ["headless"]],
+])
+	test(`${name} does not cost the other answers`, () => {
+		const started = Date.now();
+		const { stdout, stderr, did } = search(["all", "what is Redis", "--inline", "--synthesize"], {
+			env: { ANSWERS: JSON.stringify({ perplexity: turns }), GREEDY_SEARCH_TIMEOUT_MS: String(limitMs) },
+		});
+		// The program itself needs a moment to start, before its clock does.
+		assert.ok(Date.now() - started < limitMs + 1000);
+		const result = JSON.parse(stdout);
+		assert.equal(result.google.answer, "google-ai says hi");
+		assert.match(result.perplexity.error, /timed out/);
+		assert.deepEqual(seen({ did }).asked, modes);
+		assert.equal(did("wait").length, 0);
+		const inWindow = modes.includes("visible");
+		assert.equal(did("chrome").flat().includes("visible"), inWindow, "no window without time to use it");
+		if (inWindow) assert.doesNotMatch(stderr, /Synthesis failed/);
+	});
+
+test("waiting for somebody leaves time to ask once more, and for the answer", () => {
+	const wait = (env) =>
+		search(["all", "what is Redis", "--inline"], { env: { ANSWERS: JSON.stringify({ perplexity: [CHECK] }), ...env } }).did("wait")[0][1];
+	assert.ok(wait({ GREEDY_SEARCH_TIMEOUT_MS: "20000" }) <= 20_000 - 1500 - 500);
+	assert.ok(wait({}) > 200_000);
+});
 
 // Recurrence: the engines' answers were cut to previews of 300 characters, and only those were combined.
 for (const [flags, previews] of [["", 4], ["--full", 0], ["--synthesize", 0]])

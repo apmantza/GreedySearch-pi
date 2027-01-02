@@ -1,54 +1,77 @@
 # Development
 
-## Project Layout
+```bash
+git clone https://github.com/apmantza/GreedySearch-pi
+cd GreedySearch-pi
+npm install
+npm test
+```
 
-- `index.ts` — Pi extension entrypoint.
-- `src/tools/greedy-search-handler.ts` — Pi tool registration/handler.
-- `bin/search.mjs` — CLI orchestration.
-- `src/engines.mjs` — the list of engines, which everything else reads.
-- `extractors/` — engine-specific browser automation.
-- `src/search/` — search pipeline, Chrome lifecycle, recovery, synthesis,
-  source ranking, and research orchestration.
-- `tests/` — tests by area, without Chrome or the internet; `tests/live/` asks the
-  real engines.
+GreedySearch runs on Node.js 20.11+, its tests need 22+. Nothing is compiled.
 
-Pi loads this extension through `jiti`; TypeScript does not need to be
-precompiled for Pi runtime.
+## Where things are
+
+| | |
+| --- | --- |
+| `index.ts`, `src/tools/` | The Pi extension |
+| `roam/` | The Pi Roam plugin |
+| `bin/mcp.mjs`, `bin/search.mjs` | The MCP server, and the command line program that does the work |
+| `src/tool-contract.mjs` | Parameters, results and wording, for all of these |
+| `src/engines.mjs`, `extractors/` | The list of engines, and what reads their pages |
+| `src/search/` | Chrome, asking, sources, combining, research |
+| `tests/` | One file per area, without Chrome or the internet |
+| `tests/live/` | Asks the real engines |
+| `tla/` | Formal models of the parts that had the most bugs |
+
+[How it works](internals.md) follows a question through them.
 
 ## Checks
 
 ```bash
-npm run check:lockfile
 npm run lint
-npm test                 # a few seconds; also run by CI
-npm pack --dry-run --json
+npm run check:lockfile
+npm test                    # under a minute
+npx --yes jiti ./index.ts   # loads like in Pi
+npm run test:pi-roam        # needs Node 26.15.1+ and Chrome
 ```
 
-One area, or one test by name (Node 22+):
+CI runs them on Linux, macOS and Windows, the last one on Linux only. One area, or one
+test by name:
 
 ```bash
 node --test tests/recovery.test.mjs
 node --test --test-name-pattern "signup wall" "tests/*.test.mjs"
 ```
 
-The real engines, in GreedySearch's own Chrome. Takes several minutes, and uses settings of its own instead of `~/.pi/greedyconfig`:
+`test:pi-roam` packs the plugin as it ships and runs it in a real Pi Roam. With
+`-- --live` it also does a Google search.
+
+## With the real engines
+
+These use GreedySearch's own Chrome, so run them on your own machine: the engines mostly
+block GitHub's servers.
 
 ```bash
-npm run test:live
-```
-
-Does every engine still answer? One question to each, about a minute:
-
-```bash
-npm run check:engines
+npm run check:engines                   # does each one still answer? About a minute
 npm run check:engines -- google gemini
+npm run test:live                       # everything, several minutes
+node scripts/smoke-chatgpt-long.mjs     # a long ChatGPT answer without a window
 ```
 
-It ends with 1 when an engine fails, and says why: a changed page, a wrong
-answer, missing sources, or a sign-in that is wanted. It ends with 2 when it
-could not ask them, for example without an internet connection. It uses the same Chrome
-profile as searches, waits its turn among them, and never opens a window. Run it
-on your own machine, as the engines mostly block GitHub's servers.
+`check:engines` ends with 1 when an engine fails, and says why: a changed page, a wrong
+answer, missing sources, or a sign-in that is wanted. It ends with 2 when it could not
+ask them, for example without an internet connection. It waits its turn among searches and
+never opens a window. `test:live` uses settings of its own instead of
+`~/.pi/greedyconfig`.
+
+One search by hand:
+
+```bash
+node bin/search.mjs perplexity "hello world" --inline
+node bin/search.mjs all "What is Redis" --inline --research --research-scale quick
+```
+
+### Run the check every week
 
 To be told when one breaks, on Linux, save these in `~/.config/systemd/user/`,
 with the paths of your checkout and of `node` (`which node`):
@@ -71,55 +94,3 @@ WantedBy=timers.target
 Then `systemctl --user enable --now greedysearch-check.timer`. A Monday missed
 while the machine was off is made up for. `journalctl --user -u greedysearch-check`
 shows the past results.
-
-Jiti load check:
-
-```bash
-node - <<'NODE'
-import { createJiti } from 'file:///C:/Users/R3LiC/AppData/Roaming/npm/node_modules/@earendil-works/pi-coding-agent/node_modules/jiti/lib/jiti.mjs';
-const jiti = createJiti(import.meta.url, { interopDefault: true });
-const mod = await jiti.import('./index.ts');
-console.log('jiti ok', typeof mod.default);
-NODE
-```
-
-## Pi Roam Plugin Checks
-
-`roam/` is checked as it ships: packed, unpacked beside a real Pi Roam, then run through its plugin check, type-check and tests. CI runs this too. It needs Node 26.15.1+ and Chrome.
-
-```bash
-npm run test:pi-roam
-npm run test:pi-roam -- --live   # plus one real Google search; needs port 9222 free
-```
-
-`roam/test/search.test.ts` runs the search tool against `stub-search.mjs`, a stand-in for `bin/search.mjs`.
-
-## Useful Headless Smoke Checks
-
-```bash
-# Long anonymous ChatGPT stream must not trigger visible recovery
-node scripts/smoke-chatgpt-long.mjs
-
-node bin/launch.mjs --kill
-node bin/search.mjs all --inline --stdin --full <<'EOF'
-TypeScript 5.8 5.9 Node.js ESM module-resolution changes
-EOF
-
-node bin/search.mjs all --inline --stdin --depth research \
-  --breadth 1 --iterations 1 --max-sources 3 <<'EOF'
-Node.js native TypeScript type stripping for CLI authors
-EOF
-```
-
-## Extractor Notes
-
-When adding or changing an extractor:
-
-1. Reuse `extractors/common.mjs` utilities.
-2. Prefer single in-browser polling evals over Node-side CDP polling loops.
-3. Use language-agnostic selectors and data attributes where possible.
-4. Avoid matching English UI strings except as a last resort.
-5. Give a new engine its row in `src/engines.mjs`, the one list of engines.
-6. Update `README.md`, `docs/`, and `CHANGELOG.md`.
-
-See [`AGENTS.md`](../AGENTS.md) for the full extractor and recovery guide.

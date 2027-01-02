@@ -1,71 +1,48 @@
-# Release Workflow
+# Releases
 
-Releases are automated from `package.json` versions and `CHANGELOG.md` sections.
-The curated changelog entry is the source of truth for GitHub release notes.
+A new version in `package.json` on `master` is a release:
+`.github/workflows/release.yml` makes the tag, the GitHub release and the npm package.
 
-## Cut a Release
+## Make one
 
-1. Bump `package.json`.
-2. Add entries under `## [Unreleased]`.
-3. Promote the changelog section:
+1. Set the version in `package.json` and `package-lock.json`
+   (`npm version <version> --no-git-tag-version`).
+   - **Patch** (`2.1.7`): fixes and inner changes.
+   - **Minor** (`2.2.0`): new features, engines or parameters.
+   - **Major** (`3.0.0`): people must change something to upgrade. Say what in the
+     changelog.
+2. Close the changelog's `[Unreleased]` section under that version:
 
    ```bash
    npm run changelog:release
    ```
 
-   Or with explicit values:
+3. Run `npm run check:lockfile`, `npm run lint` and `npm test`. The workflow runs the
+   first and the last again, but only on Linux, and it does not wait for CI.
+4. Commit as `release: <version>` and push to `master`.
 
-   ```bash
-   node scripts/changelog-release.mjs 2.2.0 --date 2026-07-03
-   ```
+## What the workflow does
 
-4. Run checks:
+It runs on every push to `master`, and does only what is missing for the version in
+`package.json`:
 
-   ```bash
-   npm run check:lockfile
-   npm run lint
-   npm test
-   ```
+1. It checks that the changelog has that version, and that the package is sound.
+2. Without a tag `v<version>`: it makes the tag, and a GitHub release with the changelog's
+   text.
+3. Without that version on npm: it publishes it. npm trusts this workflow file of this
+   repository (npmjs.com, the package's settings, "Trusted publisher"), so there is no
+   token to keep.
 
-5. Commit and push to `master`.
+To repeat one that failed, start the workflow by hand in GitHub's Actions tab.
 
-## Changelog Scripts
+## Changelog commands
 
-- `npm run changelog:check` — verifies `## [Unreleased]` has releaseable
-  entries.
-- `npm run changelog:release` — moves `Unreleased` into the current
-  `package.json` version and opens a fresh empty `Unreleased` section.
-- `npm run changelog:extract -- <version>` — prints release notes for a
-  version.
-- `npm run release:backfill-notes` — dry-run GitHub release-body backfill.
+- `npm run changelog:check`: is there anything under `[Unreleased]`?
+- `npm run changelog:release`: closes that section under the version in `package.json`. To
+  choose: `node scripts/changelog-release.mjs 2.2.0 --date 2026-07-03`.
+- `npm run changelog:extract -- <version>`: prints a version's notes.
 
-The parser supports both current headings like:
-
-```markdown
-## [2.1.3] — 2026-06-21
-```
-
-and older headings like:
-
-```markdown
-## v1.8.5 (2026-04-29)
-```
-
-so historical releases can be backfilled from the same changelog.
-
-## GitHub Release Notes
-
-`.github/workflows/release.yml` extracts release notes with:
-
-```bash
-node scripts/changelog-extract.mjs "$VERSION" --summary -o RELEASE_NOTES.md
-```
-
-and passes `RELEASE_NOTES.md` to `softprops/action-gh-release`. GitHub release
-bodies therefore match the curated changelog summary instead of generated PR
-or commit-title notes.
-
-## Backfill Existing Releases
+## Correct the notes of old releases
 
 Preview the update plan:
 

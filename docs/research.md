@@ -1,6 +1,8 @@
-# Research Mode
+# Research
 
-Set `depth: "research"` to run GreedySearch's iterative research workflow.
+For a hard question. The council is asked in several rounds, each about the gaps
+that the last one left, and you get a cited report with its citations checked. It
+takes several minutes.
 
 ```js
 greedysearch({
@@ -10,51 +12,38 @@ greedysearch({
 });
 ```
 
-`researchScale` is an optional preset: `quick` (breadth 1 × 1 round, 3
-sources), `standard` (3 × 2, 8 sources), `deep` (5 × 3, 12 sources). CLI
-scripts can still set the underlying knobs directly with
-`--breadth`/`--iterations`/`--max-sources` (explicit flags win over the
-preset).
+## How much effort
 
-## Workflow
+| `researchScale` | Questions per round | Rounds | Sources read |
+| --- | --- | --- | --- |
+| `quick` | 1 | 1 | 3 |
+| `standard` | 3 | 2 | 8 |
+| `deep` | 5 | 3 | 12 |
 
-Research mode performs:
+Without it, Gemini judges how hard the question is, and a simple one gets one round.
 
-1. Query complexity classification when `researchScale` is not explicit.
-2. Action planning with Gemini. The first search is always the question itself,
-   so a run with room for one skips this.
-3. Fast all-engine child searches using the configured engine list.
-4. Direct URL fetches when useful.
-5. Source ranking, dedupe, and source-content fetching.
-6. Evidence and learning extraction.
-7. Final cited synthesis.
-8. Citation audit, URL reachability checks, and deterministic floor checks.
+A call is stopped after 5 minutes, which `deep` can need more than: raise
+[`GREEDY_SEARCH_TIMEOUT_MS`](runtime.md#environment-variables). The command line has
+no limit for research.
 
-A simple question is one round with that one search. An explicit `researchScale`
-(expanded to breadth/iterations) always overrides classifier suggestions.
+## What happens
 
-`terminationReason` says why the rounds ended: `quality_threshold` (good enough
-to stop early), `max_rounds`, or `no_novel_actions` (nothing new left to ask).
-Whether the result passes the fixed checks is `floorMet`.
+1. Gemini plans what to ask. The first question is always your own.
+2. The engines answer, and the best sources are read.
+3. Gemini notes what was learned and what is still open. That is the next round.
+4. Gemini writes the report.
+5. The report is checked: does it cite only sources it has, can they be reached, and
+   were all of your questions answered?
 
-Source IDs are stable canonical-URL identities across rounds: ranking may
-reorder the registry, but it does not renumber an existing `S#`, and new URLs
-receive unused IDs. Fetched pages are deduplicated by URL rather than registry
-ID. The citation audit checks exactly the IDs present in the answer; it does
-not synthesize `F#` aliases for `S#` citations.
+`_research.terminationReason` says why the rounds ended: `quality_threshold` (good
+enough), `max_rounds`, or `no_novel_actions` (nothing new to ask). `floorMet` says
+whether the report passed the checks.
 
-Gemini is asked for its structured responses in a code block
-(`src/search/model-json.mjs`): elsewhere it treats them as Markdown, and the
-backslash before a quote is lost. They are parsed as strict JSON first, then with
-`jsonrepair` when model output contains defects such as raw newlines or
-unescaped nested quotes. A nonempty response that still cannot produce a JSON
-object raises a parse error into the existing learning/final-report error path;
-it is not silently treated as empty evidence.
+## The files
 
-## Bundle Layout
-
-Research bundles are written by default under
-`.pi/greedysearch-research/<timestamp>_<query>/`.
+They are written to `.pi/greedysearch-research/<timestamp>_<query>/`, and in Pi Roam
+to the session's own folder. Start with `reports/SUMMARY.md`; `provenance.md` says
+what was checked and how that went.
 
 ```text
 STATUS.md              # floor status, question ledger, and gaps
@@ -72,34 +61,17 @@ data/questions.json    # open/closed question ledger
 data/evidence.json     # structured evidence per useful source
 ```
 
-## CLI
+A source that refuses automatic checks (such as with a 403) is left out of the check,
+and not called dead.
+
+## Command line
 
 ```bash
-node bin/search.mjs all --inline --stdin --depth research \
-  --breadth 3 --iterations 2 --max-sources 8 <<'EOF'
-Evaluate browser automation options for AI agents
-EOF
-
-node bin/search.mjs all --inline --stdin --depth research \
-  --research-out-dir ./research-topic <<'EOF'
-Topic
-EOF
-
-node bin/search.mjs all --inline --stdin --depth research \
-  --no-research-bundle <<'EOF'
-Topic
-EOF
+node bin/search.mjs all "Browser automation for AI agents" --inline --research \
+  --research-scale standard
 ```
 
-## Verification
-
-The provenance sidecar records:
-
-- sources consulted, fetched, and cited;
-- primary/official source counts;
-- citation audit status;
-- citation URL reachability;
-- floor checks and overall status.
-
-Bot-protected or HEAD-disallowing hosts are skipped in URL reachability rather
-than marked dead when they return common anti-bot statuses such as 403.
+- `--breadth`, `--iterations`, `--max-sources`: questions per round, rounds and
+  sources, each instead of what the scale says.
+- `--research-out-dir <folder>`: where to write the files.
+- `--no-research-bundle`: write none.

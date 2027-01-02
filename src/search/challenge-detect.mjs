@@ -2,7 +2,7 @@
 
 import { cdp } from "./chrome.mjs";
 
-// Time for a person to solve it, and for the rest of the search within the tool's five minutes (src/search-bin.mjs).
+// Time for a person to solve it.
 const WAIT_MS =
 	Number.parseInt(process.env.GREEDY_SEARCH_CHALLENGE_WAIT_MS || "", 10) ||
 	120_000;
@@ -18,14 +18,18 @@ export const NO_CHALLENGE = `document.readyState !== "loading" && typeof _cf_chl
 
 /**
  * @param {string} tab
- * @param {{ waitMs?: number, lookEveryMs?: number }} [options]
+ * @param {{ waitMs?: number, atMostMs?: number, lookEveryMs?: number }} [options] - it waits for the shorter of the first two
  * @returns {Promise<boolean>} whether it was solved in time
  */
 export async function waitForChallengeCleared(
 	tab,
-	{ waitMs = WAIT_MS, lookEveryMs = LOOK_EVERY_MS } = {},
+	{
+		waitMs = WAIT_MS,
+		atMostMs = waitMs,
+		lookEveryMs = LOOK_EVERY_MS,
+	} = {},
 ) {
-	const deadline = Date.now() + waitMs;
+	const deadline = Date.now() + Math.min(waitMs, atMostMs);
 	do {
 		await new Promise((resolve) => setTimeout(resolve, lookEveryMs));
 		// It fails while the page navigates.

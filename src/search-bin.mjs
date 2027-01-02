@@ -4,18 +4,13 @@
 // installed package, which chord.external keeps out of that build.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { timeLimitMs } from "./time-limit.mjs";
 
 export const SEARCH_BIN = fileURLToPath(
 	new URL("../bin/search.mjs", import.meta.url),
 );
 
-const DEFAULT_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_ERR = 50 * 1024;
-
-function timeoutMs() {
-	const set = Number.parseInt(process.env.GREEDY_SEARCH_TIMEOUT_MS || "", 10);
-	return set > 0 ? set : DEFAULT_TIMEOUT_MS;
-}
 
 /**
  * Stops the CLI and its extractors. Chrome is in a group of its own and stays up.
@@ -154,7 +149,7 @@ function runCli(params, { cwd, signal, onLine = () => {} } = {}) {
 		signal?.addEventListener("abort", onAbort, { once: true });
 		const line = (text) => {
 			if (text === "PROGRESS:turn:start") {
-				const limit = timeoutMs();
+				const limit = timeLimitMs();
 				timer ??= setTimeout(
 					() => stop("timeout", `greedysearch timed out after ${limit}ms`),
 					limit,

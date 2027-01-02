@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { endWithThisProcess } from "../utils/child.mjs";
 import { ENGINES } from "../engines.mjs";
+import { KEEP_FOR_END_MS, timeLeftMs } from "../time-limit.mjs";
 import { GREEDY_PROFILE_DIR } from "./constants.mjs";
 
 const __dir =
@@ -13,14 +14,22 @@ const __dir =
 /**
  * @param {string} engine - its name in src/engines.mjs
  * @param {string} query
- * @param {{ tab?: string, short?: boolean, timeLimitMs?: number, locale?: string }} [options]
+ * @param {{ tab?: string, short?: boolean, timeLimitMs?: number, keepMs?: number, locale?: string }} [options] - it is
+ *   stopped at timeLimitMs, and sooner when less than keepMs of the search's time would be left
  * @returns {Promise<object>} its answer. When it fails, what blocked it is in the error's `envelope`.
  */
 export function runExtractor(
 	engine,
 	query,
-	{ tab, short, timeLimitMs = ENGINES[engine].timeLimitMs, locale } = {},
+	{
+		tab,
+		short,
+		timeLimitMs = ENGINES[engine].timeLimitMs,
+		keepMs = KEEP_FOR_END_MS,
+		locale,
+	} = {},
 ) {
+	const limitMs = Math.max(0, Math.min(timeLimitMs, timeLeftMs() - keepMs));
 	const script = ENGINES[engine].extractor;
 	return new Promise((resolve, reject) => {
 		const proc = endWithThisProcess(
@@ -48,8 +57,8 @@ export function runExtractor(
 		});
 		const timer = setTimeout(() => {
 			proc.kill();
-			reject(new Error(`${script} timed out after ${timeLimitMs / 1000}s`));
-		}, timeLimitMs);
+			reject(new Error(`${script} timed out after ${Math.round(limitMs / 1000)}s`));
+		}, limitMs);
 		proc.on("close", (code) => {
 			clearTimeout(timer);
 			let answer;
