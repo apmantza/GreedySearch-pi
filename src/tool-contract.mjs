@@ -201,7 +201,8 @@ export const RESEARCH_SCALE_PRESETS = {
 };
 
 // CLI-only knobs — documented in --help, never exposed as tool/MCP params.
-// "flag" carries the full help label, including value placeholders.
+// "flag" carries the full help label; a placeholder after the name means that a value follows it.
+// src/search/args.mjs knows a flag only if it is listed here or in TOOL_PARAMS.
 export const CLI_ONLY_PARAMS = {
 	synthesizer: { flag: "--synthesizer <engine>", desc: "Synthesis engine (default from ~/.pi/greedyconfig)" },
 	fast: { flag: "--fast", desc: "Legacy quick mode: no source fetching or synthesis" },
@@ -212,6 +213,7 @@ export const CLI_ONLY_PARAMS = {
 	"no-research-bundle": { flag: "--no-research-bundle", desc: "Disable the default .pi/greedysearch-research bundle" },
 	"fetch-top-source": { flag: "--fetch-top-source", desc: "Fetch content from the top source" },
 	inline: { flag: "--inline", desc: "Output JSON to stdout (for piping)" },
+	out: { flag: "--out <file>", desc: "Write the JSON to this file instead of results/" },
 	stdin: { flag: "--stdin", desc: "Read query from stdin (avoids command-line leakage)" },
 	full: { flag: "--full", desc: "Return the full answer instead of a ~300-char preview" },
 	breadth: { flag: "--breadth <value>", desc: "Research directions per round (1-5); overrides --research-scale" },
