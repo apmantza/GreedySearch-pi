@@ -1,0 +1,26 @@
+# Temporary, for this branch only: do the engines answer a GitHub machine?
+# It stays green whatever they say; the log has the result.
+name: Try engine check
+
+on:
+  push:
+    branches: [try-engine-check-on-github]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: "22"
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - name: Ask every engine
+        run: |
+          code=0
+          node scripts/check-engines.mjs || code=$?
+          echo "RESULT exit code $code"
