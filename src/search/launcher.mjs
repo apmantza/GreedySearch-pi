@@ -6,6 +6,8 @@
 
 import { execFileSync, spawn } from "node:child_process";
 import {
+	closeSync,
+	openSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
@@ -31,6 +33,7 @@ import {
 import { httpGet, minimizeViaCDP } from "./minimize.mjs";
 import { findChrome, prepareProfile, PROFILE_NAME } from "./profile.mjs";
 
+const CHROME_LOG = `${GREEDY_PROFILE_DIR}/greedysearch-start.log`;
 const READY_MS = 15_000;
 /** Chrome writes its cookies to disk as it closes, a fresh sign-in among them. */
 const CLOSE_MS = 3_000;
@@ -199,6 +202,14 @@ async function waitUntilReady(timeoutMs) {
 	return false;
 }
 
+/** What Chrome said as it failed to start: its fatal error, or else its last line. */
+function chromeSaid() {
+	const lines = readFileSync(CHROME_LOG, "utf8").split("\n").filter((line) => line.trim());
+	const line = lines.find((line) => line.includes(":FATAL:")) ?? lines.at(-1);
+	// Without "[process:thread:time:FATAL:file(line)] ".
+	return line ? ` It said: ${line.replace(/^\[[^\]]*\] /, "").slice(0, 300)}` : "";
+}
+
 /** Starts Chrome in the mode asked for, unless it runs in that mode already. Throws when it does not start. */
 async function startChrome({ visible }) {
 	const running = await chromePid();
@@ -222,20 +233,30 @@ async function startChrome({ visible }) {
 		`Launching ${visible ? "visible" : "headless"} GreedySearch Chrome on port ${GREEDY_PORT}...`,
 	);
 	prepareProfile();
+	// A file, as a pipe would end with this process, and Chrome goes on.
+	const log = openSync(CHROME_LOG, "w", 0o600);
 	const proc = spawn(chrome, chromeFlags(chrome, visible), {
 		detached: true,
-		stdio: "ignore",
+		stdio: ["ignore", "ignore", log],
 	});
+	closeSync(log);
 	proc.unref();
+	// Not when it ends well: on Windows it may have handed over to another process.
+	const ended = new Promise((resolve) =>
+		proc.once("exit", (code) => code !== 0 && resolve("ended")),
+	);
 	const failed = new Promise((_, reject) => proc.once("error", reject));
 	await Promise.race([new Promise((started) => proc.once("spawn", started)), failed]);
 	writeFileSync(PID_FILE, String(proc.pid));
 	writeFileSync(CHROME_MODE_FILE, visible ? "visible" : "headless", "utf8");
 
-	if (!(await waitUntilReady(READY_MS))) {
+	const ready = await Promise.race([waitUntilReady(READY_MS), ended]);
+	if (ready !== true) {
 		// It would hold the profile, and no other Chrome could start.
 		proc.kill("SIGKILL");
-		throw new Error(`Chrome did not become ready within ${READY_MS / 1000}s.`);
+		throw new Error(
+			`Chrome ${ready === "ended" ? "ended before it was ready" : `did not become ready within ${READY_MS / 1000}s`}.${chromeSaid()}`,
+		);
 	}
 	if (visible) await minimizeViaCDP(GREEDY_PORT);
 	console.log("Ready.");

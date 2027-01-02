@@ -353,6 +353,31 @@ describe("the Chrome commands", { skip: process.platform === "win32" }, () => {
 		assert.ok(headless(run("search").pid));
 	});
 
+	// Recurrence (2027-01-02): Chrome said "Socket path too long" and ended. We waited 15 seconds for it, and said only
+	// that it did not become ready.
+	for (const [name, lines, reason] of [
+		["a fatal error, before its stack", ["[1:1:0102/135527.8:ERROR:dbus/bus.cc:408] no bus", "[1:1:0102/135527.8:FATAL:a/b.cc:315] Socket path too long", "#0 0x55"], "Socket path too long"],
+		["its last words", ["first", "chrome: libnss3.so: cannot open shared object file"], "chrome: libnss3.so: cannot open shared object file"],
+	])
+		test(`a Chrome that ends at once: says why, with ${name}`, async () => {
+			await reset();
+			const ends = script("ends", `printf '%s\\n' ${lines.map((line) => `'${line}'`).join(" ")} >&2; exit 1`);
+			const start = Date.now();
+			const { status, said } = run("launch --headless", { as: ends });
+			assert.equal(status, 1);
+			assert.ok(said.endsWith(`Chrome ended before it was ready. It said: ${reason}\n`), said);
+			assert.ok(Date.now() - start < 10_000, "it waited for a Chrome that had ended");
+		});
+
+	// As Chrome on Windows may do.
+	test("a Chrome that hands over to another process, and ends well, is waited for", async () => {
+		await reset();
+		const hands = script("hands", `(sleep 0.5; exec "${chrome}" "$@") & exit 0`);
+		const { status, said } = run("launch --headless", { as: hands });
+		assert.equal(status, 0, said);
+		assert.match(run("launch --kill").said, /Stopped Chrome/);
+	});
+
 	// Recurrence (2027-01-01): with the screen locked, a visible Chrome on Wayland never opens its port. The launchers
 	// gave up on it but left it running on the shared profile, and the next headless search could not start.
 	describe("with a Chrome that does not get ready", () => {
