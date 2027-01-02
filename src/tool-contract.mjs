@@ -215,7 +215,7 @@ export const CLI_ONLY_PARAMS = {
 	inline: { flag: "--inline", desc: "Output JSON to stdout (for piping)" },
 	out: { flag: "--out <file>", desc: "Write the JSON to this file instead of results/" },
 	stdin: { flag: "--stdin", desc: "Read query from stdin (avoids command-line leakage)" },
-	full: { flag: "--full", desc: "Return the full answer instead of a ~300-char preview" },
+	full: { flag: "--full", desc: "Return full answers instead of ~300-char previews (always so with --synthesize and research)" },
 	breadth: { flag: "--breadth <value>", desc: "Research directions per round (1-5); overrides --research-scale" },
 	iterations: { flag: "--iterations <value>", desc: "Research rounds (1-3); overrides --research-scale" },
 	"max-sources": { flag: "--max-sources <value>", desc: "Fetched-source cap (3-12); overrides --research-scale" },

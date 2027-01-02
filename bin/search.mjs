@@ -73,7 +73,7 @@ async function main() {
 	}
 
 	const request = parseSearchArgs(args);
-	const { engine, short, inline, outFile } = request;
+	const { engine, inline, outFile } = request;
 	if (!request.research && engine !== "all" && !findEngine(engine)) {
 		process.stderr.write(
 			`Unknown engine: "${engine}"\nAvailable: ${ENGINES_TEXT_CLI}\n`,
@@ -128,7 +128,6 @@ async function main() {
 			iterations: request.iterations,
 			maxSources: request.maxSources,
 			locale,
-			short,
 			writeBundle: request.writeBundle,
 			researchOutDir: request.researchOutDir,
 		});

@@ -1,5 +1,6 @@
 // What research does next: its options, queries, actions, open questions, and when it has done enough.
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { test } from "node:test";
 import {
 	ALL_ENGINES,
@@ -19,6 +20,7 @@ import {
 	updateQuestionLedger,
 } from "../src/search/research/questions.mjs";
 import { jaccardSimilarity, tokenSet } from "../src/search/research/text.mjs";
+import { projectCopy } from "./helpers.mjs";
 
 // ── Options ──
 
@@ -208,4 +210,12 @@ test("question ledger: closes answered questions and adds follow-ups", () => {
 	});
 	assert.equal(ledger.find(({ id }) => id === "Q1").status, "closed");
 	assert.ok(ledger.some(({ question, status }) => question.includes("stable") && status === "open"));
+});
+
+// Recurrence: research on the CLI worked with the first 300 characters of each answer unless it was given --full.
+test("a search within research asks for whole answers", async () => {
+	const copy = projectCopy("src");
+	writeFileSync(copy.path("bin", "search.mjs"), "console.log(JSON.stringify(process.argv.slice(2)))");
+	const { runChildSearch } = await copy.load("src", "search", "child-search.mjs");
+	assert.ok((await runChildSearch("q")).includes("--full"));
 });

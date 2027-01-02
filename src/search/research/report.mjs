@@ -1,5 +1,6 @@
 // src/search/research/report.mjs — The final report: its prompts, and asking Gemini to write it.
 
+import { askForJson } from "../model-json.mjs";
 import { trimText } from "../sources.mjs";
 import { runGeminiPrompt } from "../synthesis-runner.mjs";
 import { reportFields } from "../synthesis.mjs";
@@ -51,30 +52,23 @@ export function buildFinalReportPrompt(
 		`Goal-based extracted evidence: ${JSON.stringify(evidenceItems.slice(-20), null, 2)}`,
 		`Source registry: ${JSON.stringify(sourceRegistry, null, 2)}`,
 		"",
-		"Respond ONLY with JSON wrapped in BEGIN_JSON / END_JSON markers:",
-		"BEGIN_JSON",
-		JSON.stringify(
-			{
-				answer: "markdown report with sections and inline [S1] citations",
-				agreement: {
-					level: "high|medium|low|mixed|conflicting",
-					summary: "one-sentence confidence summary",
-				},
-				differences: ["notable disagreement or conflict between sources"],
-				caveats: ["important caveat or qualification"],
-				claims: [
-					{
-						claim: "specific factual statement from the research",
-						support: "strong|moderate|weak|conflicting",
-						sourceIds: ["S1", "S2"],
-					},
-				],
-				recommendedSources: ["S1", "S2"],
+		askForJson({
+			answer: "markdown report with sections and inline [S1] citations",
+			agreement: {
+				level: "high|medium|low|mixed|conflicting",
+				summary: "one-sentence confidence summary",
 			},
-			null,
-			2,
-		),
-		"END_JSON",
+			differences: ["notable disagreement or conflict between sources"],
+			caveats: ["important caveat or qualification"],
+			claims: [
+				{
+					claim: "specific factual statement from the research",
+					support: "strong|moderate|weak|conflicting",
+					sourceIds: ["S1", "S2"],
+				},
+			],
+			recommendedSources: ["S1", "S2"],
+		}),
 	].join("\n");
 }
 
@@ -126,30 +120,23 @@ export function buildSynthesisFromEvidencePrompt(
 		`Questions already answered by the evidence: ${JSON.stringify(Array.from(answerableQuestionIds))}`,
 		`Questions still open after this evidence: ${JSON.stringify(openQuestionSummary)}`,
 		"",
-		"Respond ONLY with JSON wrapped in BEGIN_JSON / END_JSON markers:",
-		"BEGIN_JSON",
-		JSON.stringify(
-			{
-				answer: "markdown report with sections and inline [S1] citations",
-				agreement: {
-					level: "high|medium|low|mixed|conflicting",
-					summary: "one-sentence confidence summary",
-				},
-				differences: ["notable disagreement or conflict between sources"],
-				caveats: ["important caveat or qualification"],
-				claims: [
-					{
-						claim: "specific factual statement supported by the evidence",
-						support: "strong|moderate|weak|conflicting",
-						sourceIds: ["S1", "S2"],
-					},
-				],
-				recommendedSources: ["S1", "S2"],
+		askForJson({
+			answer: "markdown report with sections and inline [S1] citations",
+			agreement: {
+				level: "high|medium|low|mixed|conflicting",
+				summary: "one-sentence confidence summary",
 			},
-			null,
-			2,
-		),
-		"END_JSON",
+			differences: ["notable disagreement or conflict between sources"],
+			caveats: ["important caveat or qualification"],
+			claims: [
+				{
+					claim: "specific factual statement supported by the evidence",
+					support: "strong|moderate|weak|conflicting",
+					sourceIds: ["S1", "S2"],
+				},
+			],
+			recommendedSources: ["S1", "S2"],
+		}),
 	].join("\n");
 }
 

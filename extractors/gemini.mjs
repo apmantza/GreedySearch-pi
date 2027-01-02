@@ -33,8 +33,10 @@ import { ENGINES } from "../src/engines.mjs";
 import { ensureChrome } from "../src/search/chrome.mjs";
 import { dismissConsent, handleVerification } from "./consent.mjs";
 import {
+	bestAnswer,
 	FIND_COPY_BUTTON,
 	IS_WRITING,
+	isQuestion,
 	READ_ANSWER,
 } from "./gemini-page.mjs";
 import { SELECTORS } from "./selectors.mjs";
@@ -171,8 +173,6 @@ const GEMINI_COPY_CLICK_EXPR = `(() => {
 })()`;
 
 async function extractAnswer(tab, query = "", streamWaitOk = false) {
-	const queryNorm = query.toLowerCase().trim();
-
 	// waitForStreamComplete in main() already polled this exact predicate
 	// (model-response innerText length > 60) until it stabilised. Re-running
 	// the same 800ms/tick loop here is redundant when that wait succeeded —
@@ -220,7 +220,7 @@ async function extractAnswer(tab, query = "", streamWaitOk = false) {
 	// not the absolute last copy button on the page. The page has many
 	// copy icons (copy link, copy code, etc.) and the last one is not
 	// always the assistant's response copy button.
-	let answer = await clickCopyAndAwaitClipboard(
+	let copied = await clickCopyAndAwaitClipboard(
 		tab,
 		GEMINI_COPY_CLICK_EXPR,
 		GLOBAL_VAR,
@@ -229,15 +229,10 @@ async function extractAnswer(tab, query = "", streamWaitOk = false) {
 
 	// Retry once if clipboard contains the user's query instead of the response.
 	// This can happen when the assistant response hasn't rendered its copy button yet.
-	if (
-		answer &&
-		queryNorm &&
-		(answer.toLowerCase().trim() === queryNorm ||
-			answer.trim().length < queryNorm.length)
-	) {
+	if (isQuestion(copied, query)) {
 		console.error("[gemini] Clipboard echoed query, retrying in 2s...");
 		await new Promise((r) => setTimeout(r, 2000));
-		answer = await clickCopyAndAwaitClipboard(
+		copied = await clickCopyAndAwaitClipboard(
 			tab,
 			GEMINI_COPY_CLICK_EXPR,
 			GLOBAL_VAR,
@@ -245,27 +240,12 @@ async function extractAnswer(tab, query = "", streamWaitOk = false) {
 		);
 	}
 
-	// The copied text has no sources, so the page is always read too. Its text
-	// replaces a copy that is empty, echoes the query, or is only a snippet.
+	// The copied text has no sources, so the page is always read too.
 	const onPage = await extractAnswerFromDom(tab).catch((error) => {
 		console.error(`[gemini] could not read the page: ${error.message}`);
 		return { answer: "", sources: [] };
 	});
-	const answerText = answer?.trim() || "";
-	const clipboardLooksEchoed =
-		queryNorm &&
-		(answerText.toLowerCase() === queryNorm ||
-			answerText.length < queryNorm.length);
-	const pageExtendsClipboard =
-		answerText &&
-		onPage.answer.includes(answerText) &&
-		onPage.answer.length > answerText.length * 2;
-	if (
-		onPage.answer &&
-		(!answerText || clipboardLooksEchoed || pageExtendsClipboard)
-	) {
-		answer = onPage.answer;
-	}
+	const answer = bestAnswer(copied, onPage.answer, query);
 
 	if (!answer) {
 		throw new Error(
@@ -278,7 +258,7 @@ async function extractAnswer(tab, query = "", streamWaitOk = false) {
 		...parseSourcesFromMarkdown(answer),
 	]);
 
-	return { answer: answer.trim(), sources };
+	return { answer, sources };
 }
 
 // ============================================================================

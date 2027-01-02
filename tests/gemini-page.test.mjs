@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
-import { FIND_COPY_BUTTON, IS_WRITING, READ_ANSWER } from "../extractors/gemini-page.mjs";
+import { bestAnswer, FIND_COPY_BUTTON, IS_WRITING, READ_ANSWER } from "../extractors/gemini-page.mjs";
 import { SELECTORS } from "../extractors/selectors.mjs";
 
 const icon = (name) => `<mat-icon data-mat-icon-name="${name}"></mat-icon>`;
@@ -88,3 +88,16 @@ test("Gemini: finds the page behind each source button", () => {
 		{ title: "HeroDevs", url: "https://b.example/eol#:~:text=js%2026" },
 	]);
 });
+
+// Recurrence: a copy shorter than the question counted as the question itself. The prompts of research and synthesis are
+// long, so their answers were always read from the page, which had turned `\\"` into `"`, and the JSON was broken.
+const LONG = `Write JSON. ${"Here is a source. ".repeat(50)}`;
+const COPIED = '```json\n{"answer": "Write \\\\\\" in JSON"}\n```';
+for (const [name, copied, onPage, question, best] of [
+	["the copy, however long the question", COPIED, "JSON\nTree\nanswer\n:\nWrite \" in JSON", LONG, COPIED],
+	["the page when nothing was copied", "", "Paris", "Q", "Paris"],
+	["the page when the question was copied", "What is\n it?", "Paris", "what is it?", "Paris"],
+	["the page when one line of the answer was copied", "Paris", "Paris is the capital.", "Q", "Paris is the capital."],
+	["the copy when the page can't be read", " Paris ", "", "Q", "Paris"],
+])
+	test(`Gemini's answer: ${name}`, () => assert.equal(bestAnswer(copied, onPage, question), best));

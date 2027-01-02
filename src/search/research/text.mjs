@@ -1,7 +1,7 @@
 // src/search/research/text.mjs — What the research steps share: log lines, and working on text.
 
+import { parseStructuredJson } from "../model-json.mjs";
 import { trimText } from "../sources.mjs";
-import { parseStructuredJson } from "../synthesis.mjs";
 
 /** Say something on stderr; Pi and the terminal show these lines. */
 export function log(message) {
