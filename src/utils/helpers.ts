@@ -3,18 +3,14 @@
  * Consolidated from single-use functions in index.ts
  */
 
+import { ENGINES } from "../engines.mjs";
+
 /**
  * Format engine name for display
  */
 export function formatEngineName(engine: string): string {
-	const displayNames: Record<string, string> = {
-		google: "Google AI",
-		gemini: "Gemini",
-		perplexity: "Perplexity",
-	};
-
 	return (
-		displayNames[engine] ??
+		ENGINES[engine]?.label ??
 		engine.charAt(0).toUpperCase() + engine.slice(1)
 	);
 }

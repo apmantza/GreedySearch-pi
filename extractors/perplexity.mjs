@@ -30,6 +30,7 @@ import {
 	waitForSelector,
 	waitForStreamComplete,
 } from "./common.mjs";
+import { ENGINES } from "../src/engines.mjs";
 import { dismissConsent, handleVerification } from "./consent.mjs";
 import { SELECTORS } from "./selectors.mjs";
 
@@ -323,7 +324,7 @@ async function main() {
 
 		if (!onPerplexity) {
 			logStage(env, "nav", startTime);
-			await cdp(["nav", tab, "https://www.perplexity.ai/"], 20000);
+			await cdp(["nav", tab, ENGINES.perplexity.url], 20000);
 			// Wait for the React app to hydrate and make the input visible.
 			// In all-mode under CDP contention, the input element exists but
 			// its first 5 parent DIVs have visibility:hidden — focus()
@@ -365,7 +366,7 @@ async function main() {
 				// Retry navigation up to 2 more times — the first nav may have
 				// been preempted by CDP contention in all-mode
 				for (let retry = 0; retry < 2; retry++) {
-					await cdp(["nav", tab, "https://www.perplexity.ai/"], 20000);
+					await cdp(["nav", tab, ENGINES.perplexity.url], 20000);
 					await new Promise((r) => setTimeout(r, 2000));
 					const _retryReady = await cdp(
 						[
@@ -418,7 +419,7 @@ async function main() {
 					host === "perplexity.ai" || host.endsWith(".perplexity.ai");
 			} catch {}
 			if (!onPerplexityAfter) {
-				await cdp(["nav", tab, "https://www.perplexity.ai/"], 20000);
+				await cdp(["nav", tab, ENGINES.perplexity.url], 20000);
 				await new Promise((r) => setTimeout(r, 800));
 				await dismissConsent(tab, cdp);
 			}

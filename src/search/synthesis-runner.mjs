@@ -7,7 +7,8 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { endWithThisProcess } from "../utils/child.mjs";
-import { GREEDY_PROFILE_DIR, SUPPORTED_SYNTHESIZERS } from "./constants.mjs";
+import { ENGINES, findEngine, SYNTHESIZERS } from "../engines.mjs";
+import { GREEDY_PROFILE_DIR } from "./constants.mjs";
 import {
 	buildSynthesisPrompt,
 	getEngineSummaryKeys,
@@ -20,27 +21,9 @@ const __dir =
 	import.meta.dirname ||
 	new URL(".", import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1");
 
-const SYNTHESIS_EXTRACTORS = {
-	gemini: "gemini.mjs",
-	chatgpt: "chatgpt.mjs",
-};
-
-const SYNTHESIS_START_URLS = {
-	gemini: "https://gemini.google.com/app",
-	chatgpt: "https://chatgpt.com/",
-};
-
+/** Its name in src/engines.mjs, whichever way it is written. */
 export function normalizeSynthesizer(synthesizer = "gemini") {
-	const normalized = String(synthesizer || "gemini").toLowerCase();
-	if (normalized === "gem") return "gemini";
-	if (normalized === "gpt") return "chatgpt";
-	return normalized;
-}
-
-export function getSynthesisStartUrl(synthesizer = "gemini") {
-	return (
-		SYNTHESIS_START_URLS[normalizeSynthesizer(synthesizer)] || "about:blank"
-	);
+	return findEngine(synthesizer || "gemini") ?? String(synthesizer);
 }
 
 export async function runSynthesisPrompt(
@@ -49,13 +32,13 @@ export async function runSynthesisPrompt(
 	{ tabPrefix = null, timeoutMs = 180000, visible = null } = {},
 ) {
 	const normalizedSynthesizer = normalizeSynthesizer(synthesizer);
-	const script = SYNTHESIS_EXTRACTORS[normalizedSynthesizer];
-	if (!script || !SUPPORTED_SYNTHESIZERS.includes(normalizedSynthesizer)) {
+	if (!SYNTHESIZERS.includes(normalizedSynthesizer)) {
 		throw new Error(
-			`Unsupported synthesizer "${synthesizer}". Supported: ${SUPPORTED_SYNTHESIZERS.join(", ")}`,
+			`Unsupported synthesizer "${synthesizer}". Supported: ${SYNTHESIZERS.join(", ")}`,
 		);
 	}
 
+	const script = ENGINES[normalizedSynthesizer].extractor;
 	return new Promise((resolve, reject) => {
 		const extraArgs = tabPrefix ? ["--tab", String(tabPrefix)] : [];
 		// Strip inherited visible-mode flags so a stale GREEDY_SEARCH_VISIBLE=1

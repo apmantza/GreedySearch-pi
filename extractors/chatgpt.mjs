@@ -29,6 +29,7 @@ import {
 	waitForSelector,
 	waitForStreamComplete,
 } from "./common.mjs";
+import { ENGINES } from "../src/engines.mjs";
 import { dismissConsent, handleVerification } from "./consent.mjs";
 
 const GLOBAL_VAR = "__chatgptClipboard";
@@ -519,7 +520,7 @@ async function main() {
 
 		if (!onChatGPT) {
 			logStage(env, "nav", startTime);
-			await cdp(["nav", tab, "https://chatgpt.com"], 20000);
+			await cdp(["nav", tab, ENGINES.chatgpt.url], 20000);
 			// Cloudflare's edge can serve a brief Turnstile interstitial
 			// (~800-1500ms) before the page transitions to chatgpt.com/.
 			// 600ms was too short — the verifier caught the interstitial
@@ -707,7 +708,7 @@ async function main() {
 		logStage(env, "done", startTime);
 
 		const finalUrl = await cdp(["eval", tab, "document.location.href"]).catch(
-			() => "https://chatgpt.com",
+			() => ENGINES.chatgpt.url,
 		);
 		env.durationMs = Date.now() - startTime;
 		outputJson({

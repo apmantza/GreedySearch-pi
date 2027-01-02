@@ -28,6 +28,7 @@ import {
 	waitForSelector,
 	waitForStreamComplete,
 } from "./common.mjs";
+import { ENGINES } from "../src/engines.mjs";
 import { ensureChrome } from "../src/search/chrome.mjs";
 import { dismissConsent, handleVerification } from "./consent.mjs";
 import {
@@ -329,7 +330,7 @@ async function main() {
 		} catch {}
 
 		if (!onGemini) {
-			await cdp(["nav", tab, "https://gemini.google.com/app"], 20000);
+			await cdp(["nav", tab, ENGINES.gemini.url], 20000);
 			await new Promise((r) => setTimeout(r, 600));
 		}
 		await dismissConsent(tab, cdp);
@@ -377,7 +378,7 @@ async function main() {
 		if (!answer) throw new Error("No answer captured from Gemini clipboard");
 
 		const finalUrl = await cdp(["eval", tab, "document.location.href"]).catch(
-			() => "https://gemini.google.com/app",
+			() => ENGINES.gemini.url,
 		);
 		outputJson({
 			query,

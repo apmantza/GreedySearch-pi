@@ -10,29 +10,25 @@
 // params into CLI flags. Descriptions are deliberately terse — they sit in
 // every agent context window.
 //
-// This module imports nothing, so loading it in a host process has no side
-// effects (search/constants.mjs reads and writes ~/.pi).
+// Loading this in a host process has no side effects, and must not get any
+// (search/constants.mjs reads and writes ~/.pi, so it is not for here).
+
+import { COUNCIL, ENGINE_NAMES, ENGINES } from "./engines.mjs";
 
 export const TOOL_NAME = "greedysearch";
 
+const council = new Intl.ListFormat("en-GB").format(
+	COUNCIL.map((name) => ENGINES[name].label),
+);
+
 export const TOOL_DESCRIPTION =
-	"Ask a council of AIs for a second opinion. Puts your question to Perplexity, Google AI, ChatGPT and Gemini (no API keys) and returns one combined answer, where they agree or differ, each one's own answer, and their sources. " +
+	`Ask a council of AIs for a second opinion. Puts your question to ${council} (no API keys) and returns one combined answer, where they agree or differ, each one's own answer, and their sources. ` +
 	"Use it for decisions, comparisons, and checking a claim or a plan; takes about a minute. " +
 	'For a hard question, depth="research" has them go several rounds over the gaps and returns a cited report; takes several minutes. ' +
 	"This is not web search: do not use it to find a page or look up a simple fact. Agreement is not proof, as they may share sources.";
 
 export const TOOL_PROMPT_SNIPPET =
 	"Ask a council of AIs for a second opinion, or for cited research";
-
-// Canonical engine names, in fan-out order. tests/tool-call.test.mjs checks each against the
-// runtime registry (ENGINES in src/search/constants.mjs).
-export const CANONICAL_ENGINES = [
-	"perplexity",
-	"google",
-	"chatgpt",
-	"gemini",
-	"semantic-scholar",
-];
 
 const TEXT = { type: "string" };
 const TEXTS = { type: "array", items: TEXT };
@@ -66,7 +62,7 @@ export const OUTPUT_SCHEMA = open(
 		answer: { ...TEXT, description: "One engine's answer (markdown)" },
 		sources: { ...ENGINE_SOURCES, description: "That engine's sources" },
 		...Object.fromEntries(
-			CANONICAL_ENGINES.map((name) => [
+			ENGINE_NAMES.map((name) => [
 				name,
 				{
 					...open({ answer: TEXT, sources: ENGINE_SOURCES, error: TEXT }),
@@ -123,26 +119,16 @@ export const OUTPUT_SCHEMA = open(
 	["ok"],
 );
 
-export const CLI_ENGINE_ALIASES = {
-	perplexity: "p",
-	google: "g",
-	chatgpt: "gpt",
-	gemini: "gem",
-	"semantic-scholar": "s2",
-};
-
-// Tool/MCP-facing engine enum: all + canonical engines.
-export const ENGINE_ENUM = ["all", ...CANONICAL_ENGINES];
+// Tool/MCP-facing engine enum: all, or one of them.
+export const ENGINE_ENUM = ["all", ...ENGINE_NAMES];
 
 // Terse param list for engine descriptions (context economy).
-export const ENGINES_TEXT_SHORT = CANONICAL_ENGINES.join(", ");
+export const ENGINES_TEXT_SHORT = ENGINE_NAMES.join(", ");
 
 // CLI-facing engine line: "all, perplexity (p), google (g), ..."
 export const ENGINES_TEXT_CLI = [
 	"all",
-	...CANONICAL_ENGINES.map((e) =>
-		CLI_ENGINE_ALIASES[e] ? `${e} (${CLI_ENGINE_ALIASES[e]})` : e,
-	),
+	...ENGINE_NAMES.map((name) => `${name} (${ENGINES[name].aliases[0]})`),
 ].join(", ");
 
 // The shared parameter contract. Every surface renders from this table;

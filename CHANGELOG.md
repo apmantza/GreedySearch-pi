@@ -34,11 +34,15 @@
 
 - **One launcher for GreedySearch's own Chrome** (`src/search/launcher.mjs`, `bin/launch.mjs`, `bin/visible.mjs`, `bin/launch-visible.mjs`, `bin/kill-visible.mjs`, `bin/gschrome.mjs`, `src/search/chrome.mjs`) — three commands each had their own way to find, start and stop Chrome, and searches had a fourth way to stop it. They now share one, and the commands keep their names. Visible Chrome gets the same settings as headless, so background tabs are no longer slowed down. `bin/visible.mjs` and `/greedy-visible` leave a visible Chrome that already runs alone, where they used to restart it. `bin/launch.mjs --headless` replaces a visible one. `--status` also says whether Chrome is headless or visible, and no longer stops anything.
 
+- **One list of engines** (`src/engines.mjs`) — names, start pages, time limits, visible retries and who can combine the answers were spread over ten files. They are now one row per engine, and a new engine is an extractor and a row. Asked alone, or again in a visible Chrome, an engine now gets the same time as in `all`: 90s for ChatGPT (was 80) and 70s for the others (was 60, Gemini 70). Progress in Pi says "ChatGPT" and "Semantic Scholar".
+
 ### Removed
 
 - **Bing Copilot and Logically engines retired** (`extractors/bing-copilot.mjs`, `extractors/logically.mjs`, `src/search/constants.mjs`, `src/search/recovery.mjs`, `src/search/challenge-detect.mjs`, `src/search/chrome.mjs`, `src/tools/*`, `bin/search.mjs`, `bin/mcp.mjs`, tests, fixtures, docs) — both engines are no longer functional against their live targets: Bing Copilot is Cloudflare/Turnstile-blocked in headless on every run (recovery escalation also carries the shared-Chrome kill hazard tracked in #67), and Logically's input-detection race fails in both headless and visible mode (single-shot geometry check against a settling tiptap editor). Removed from the `ENGINES`/`ENGINE_DOMAINS` registries, `HEADLESS_RECOVERY_ENGINES`, `CHALLENGE_ENGINES`, the stealth tab-pre-seed path, tool/MCP descriptions, the progress-tracking regexes, test fixtures (`test-suite/bing-*.html`), and all docs. `HEADLESS_RECOVERY_ENGINES` is now `[perplexity, chatgpt, semantic-scholar]`.
 
 ### Fixed
+
+- **Aliases in `~/.pi/greedyconfig`** (`src/search/constants.mjs`) — an engine written as `p` or `s2` there got no visible retry and no progress in Pi, its answer came back under the alias, and its tab started without a page. `gpt` and `gem` were not accepted as synthesizers. Aliases now mean the engine itself, and an engine written twice is asked once.
 
 - **ChatGPT says at once when it wants a sign-in** (`extractors/chatgpt.mjs`, `extractors/chatgpt-page.mjs`) — at times it refuses signed-out questions, probably after too many free answers. That took 50 seconds, ended in "anonymous response did not render" and started a visible retry that could not help. Now it is a "requires sign-in" error right away, as for Perplexity. A page without an input box crashed the extractor and now gets its visible retry.
 
