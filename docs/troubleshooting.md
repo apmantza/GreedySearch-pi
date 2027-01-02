@@ -32,6 +32,15 @@ On a machine without a screen no window can open, and the other engines answer.
 GreedySearch's Chrome needs that port. It never stops somebody else's program, so
 close it yourself; often it is a Chrome that was started for debugging.
 
+## "Chrome ended before it was ready", or "did not become ready"
+
+The message goes on with what Chrome itself said. Two common ones:
+
+- **"Socket path too long"**: the temporary folder's path is too long for Chrome. Set
+  `TMPDIR` to a short one, such as `/tmp`.
+- **"cannot open shared object file"**: a library that Chrome needs is missing, often in a
+  container. Install Chrome with your system's package manager, which adds them.
+
 ## One engine always fails
 
 Its page may have changed. In a checkout, this asks each engine one question and says

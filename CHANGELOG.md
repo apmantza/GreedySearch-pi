@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- **When Chrome doesn't start, you see why** (`src/search/launcher.mjs`) — the error has Chrome's own message, such as "Socket path too long", and comes at once when Chrome has ended, not after 15 seconds.
+
 ## [3.0.1] — 2027-01-02
 
 ### Changed
