@@ -125,11 +125,6 @@ export function extractSection(text, version) {
 	return section ? section.body : null;
 }
 
-export function hasSection(text, version) {
-	const body = extractSection(text, version);
-	return typeof body === "string" && body.trim().length > 0;
-}
-
 export function unreleasedHasEntries(text) {
 	const body = extractSection(text, "Unreleased");
 	return body !== null && /^\s*[-*]\s/m.test(body);

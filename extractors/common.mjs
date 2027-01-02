@@ -164,7 +164,7 @@ export async function getOrOpenTab(tabPrefix) {
 	// MUST be awaited: the daemon processes commands concurrently, so a
 	// fire-and-forget registration races the next Page.navigate and the
 	// script may not be in place when the new document is created.
-	// Sites like consensus.app use this race to detect automation — the
+	// Some sites use this race to detect automation — the
 	// script's Navigator/webdriver overrides are absent on first paint,
 	// fingerprinting fires, and the user is bounced to a sign-up wall.
 	try {
@@ -721,67 +721,11 @@ export function parseSourcesFromMarkdownRefStyle(text) {
 
 export const TIMING = {
 	postNav: 800, // settle after navigation
-	postNavSlow: 1200, // settle after slower navigations (Gemini)
 	postClick: 300, // settle after a UI click
 	postType: 300, // settle after typing
 	inputPoll: 400, // polling interval when waiting for input to appear
-	copyPoll: 600, // polling interval when waiting for copy button
 	afterVerify: 1500, // settle after a verification challenge completes
 };
-
-// ============================================================================
-// Copy button polling
-// ============================================================================
-
-/**
- * Wait for a copy button to appear in the DOM.
- * @param {string} tab - Tab identifier
- * @param {string} selector - CSS selector for the copy button
- * @param {object} [options]
- * @param {number} [options.timeout=60000] - Max wait in ms
- * @param {Function} [options.onPoll] - Optional async callback on each poll tick (e.g. scroll)
- * @returns {Promise<void>}
- */
-export async function waitForCopyButton(tab, selector, options = {}) {
-	const { timeout = 60000, onPoll } = options;
-
-	if (!onPoll) {
-		const code = String.raw`
-		new Promise((resolve) => {
-			const _deadline = Date.now() + ${timeout};
-			function _poll() {
-				if (document.querySelector('${selector}')) { resolve(true); return; }
-				if (Date.now() < _deadline) { setTimeout(_poll, 150); }
-				else { resolve(false); }
-			}
-			_poll();
-		})
-		`;
-		const found = await cdp(["eval", tab, code], timeout + 5000).catch(
-			() => "false",
-		);
-		if (found === "true") return;
-		throw new Error(
-			`Copy button ('${selector}') did not appear within ${timeout}ms`,
-		);
-	}
-
-	const deadline = Date.now() + timeout;
-	let tick = 0;
-	while (Date.now() < deadline) {
-		const found = await cdp([
-			"eval",
-			tab,
-			`!!document.querySelector('${selector}')`,
-		]).catch(() => "false");
-		if (found === "true") return;
-		await onPoll(++tick).catch(() => null);
-		await new Promise((r) => setTimeout(r, jitter(TIMING.copyPoll)));
-	}
-	throw new Error(
-		`Copy button ('${selector}') did not appear within ${timeout}ms`,
-	);
-}
 
 // ============================================================================
 // Timing jitter

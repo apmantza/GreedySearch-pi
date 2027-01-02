@@ -41,20 +41,3 @@ export function trimContentHeadTail(content, maxChars = 8000) {
 
 	return `${head}${marker}${tail}`;
 }
-
-/**
- * Simple truncation (existing behavior) for when head+tail isn't appropriate
- * @param {string} content - Content to truncate
- * @param {number} maxChars - Maximum characters
- * @returns {string} - Truncated content
- */
-export function truncateContent(content, maxChars = 8000) {
-	if (!content || content.length <= maxChars) {
-		return content;
-	}
-	const truncated = content.slice(0, maxChars);
-	const lastSpace = truncated.lastIndexOf(" ");
-	return lastSpace > 0
-		? `${truncated.slice(0, lastSpace)}...`
-		: `${truncated}...`;
-}
