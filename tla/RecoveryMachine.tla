@@ -1,16 +1,14 @@
 ---------------------------- MODULE RecoveryMachine ----------------------------
 (***************************************************************************)
-(* Headless -> visible recovery escalation, abstracted from                *)
-(* src/search/recovery.mjs + the retry flows in bin/search.mjs:            *)
-(*   single-engine: catch -> canRetryVisible -> kill+relaunch visible ->   *)
-(*                  ONE retry -> manual-verification hold                   *)
-(*   fan-out:       findHeadlessBlockedEngines -> kill+relaunch ->         *)
-(*                  retry all candidates -> SECOND retry for stillBlocked  *)
-(*                  -> needs-human hold (visible Chrome stays open)         *)
+(* Headless -> visible retry, abstracted from                              *)
+(* src/search/visible-retry.mjs and src/search/recovery.mjs:               *)
+(*   blocked -> kill+relaunch visible -> retry1 -> retry2                  *)
+(*           -> wait for a person to solve the challenge -> retry3         *)
+(*           -> needs-human hold (the window stays open)                   *)
 (*                                                                         *)
-(* Non-recoverable blocks (rate-limit, login-required) must never          *)
-(* escalate.  Retry depth is bounded (1 single / 2 fan-out).  The browser  *)
-(* kill itself is abstracted (the lifecycle model covers its blast radius).*)
+(* Account walls (rate-limit, login-required) must never be asked again.   *)
+(* The browser kill itself is abstracted (the lifecycle model covers its   *)
+(* blast radius), and so is the return to headless Chrome at the end.      *)
 (***************************************************************************)
 EXTENDS Integers
 
@@ -20,19 +18,13 @@ None == "none"
 
 \* Block classification (envelope.blockedBy / verificationResult):
 \*   session  -- Cloudflare/Turnstile/timeout: visible cookies may help
-\*   account  -- rate-limit/login-required: NON_RECOVERABLE_BLOCKED_BY
+\*   account  -- rate-limit/login-required: ACCOUNT_WALLS
 \*   manual   -- needs-human verification
 Kinds == {"session", "account", "manual"}
 
 \* Phases are monotone: no action returns a search to an earlier phase.
 \* This is what bounds retry depth structurally (no retry loop possible).
-Phases == {"searching", "blocked", "retry1", "retry2", "done", "hold", "failed"}
-
-Rank(p) == CASE p = "searching" -> 0
-             [] p = "blocked"   -> 1
-             [] p = "retry1"    -> 2
-             [] p = "retry2"    -> 3
-             [] p \in {"done", "hold", "failed"} -> 4
+Phases == {"searching", "blocked", "retry1", "retry2", "waiting", "retry3", "done", "hold", "failed"}
 
 VARIABLES
   phase,     \* per-searcher phase
@@ -55,8 +47,8 @@ Block(s, k) == phase[s] = "blocked" /\ kind[s] = None
   /\ kind' = [kind EXCEPT ![s] = k]
   /\ UNCHANGED <<phase, chrome>>
 
-\* canRetryVisible: recovery engine + headless-block shape + not already
-\* visible + block is recoverable (isHeadlessBlockedResult skips account).
+\* findBlockedEngines: an engine to ask again, blocked by something that a
+\* window can change, in a search that had no window yet.
 \* Escalation kills the shared Chrome and relaunches visible (abstracted).
 Escalate(s) ==
   /\ phase[s] = "blocked"
@@ -72,35 +64,35 @@ FailFast(s) == phase[s] = "blocked" /\ kind[s] # None
   /\ phase' = [phase EXCEPT ![s] = "failed"]
   /\ UNCHANGED <<kind, chrome>>
 
-\* First visible retry.  Outcome: success | still blocked | account block
-\* (a rate limit can surface only during the retry; stillBlocked collects
-\* it and the fan-out second-retries it anyway).
-Retry1(s, outcome) == phase[s] = "retry1"
-  /\ (IF outcome = "ok"
-       THEN phase' = [phase EXCEPT ![s] = "done"]
-       ELSE phase' = [phase EXCEPT ![s] = "retry2"])
-  /\ (IF outcome = "ok"
-       THEN kind' = [kind EXCEPT ![s] = None]
-       ELSE kind' = [kind EXCEPT ![s] = outcome])
+\* What becomes of a search after a visible try: an account wall ends it.
+After(s, outcome, next) ==
+  /\ phase' = [phase EXCEPT ![s] =
+       CASE outcome = "ok"      -> "done"
+         [] outcome = "account" -> "failed"
+         [] OTHER               -> next]
+  /\ kind' = [kind EXCEPT ![s] = IF outcome = "ok" THEN None ELSE outcome]
   /\ UNCHANGED chrome
 
-\* Second visible retry (fan-out path; Turnstile may have resolved on the
-\* first navigation so cookies are now cached).
-Retry2(s, outcome) == phase[s] = "retry2"
-  /\ (IF outcome = "ok"
-       THEN phase' = [phase EXCEPT ![s] = "done"]
-       ELSE (IF kind[s] = "manual"
-         THEN phase' = [phase EXCEPT ![s] = "hold"]   \* keep visible open
-         ELSE phase' = [phase EXCEPT ![s] = "failed"]))
+Retry1(s, outcome) == phase[s] = "retry1" /\ After(s, outcome, "retry2")
+
+\* The challenge may have passed during the first, leaving its cookies.
+Retry2(s, outcome) == phase[s] = "retry2" /\ After(s, outcome, "waiting")
+
+\* waitForChallengeCleared: solved by a person, or not in time.
+Wait(s, solved) == phase[s] = "waiting"
+  /\ phase' = [phase EXCEPT ![s] = IF solved THEN "retry3" ELSE "hold"]
   /\ UNCHANGED <<kind, chrome>>
+
+Retry3(s, outcome) == phase[s] = "retry3" /\ After(s, outcome, "hold")
 
 Next ==
      (\E s \in Searcher : StartSearch(s))
   \/ (\E s \in Searcher : \E k \in Kinds : Block(s, k))
   \/ (\E s \in Searcher : Escalate(s))
   \/ (\E s \in Searcher : FailFast(s))
-  \/ (\E s \in Searcher : \E o \in {"ok", "session", "manual", "account"} : Retry1(s, o))
-  \/ (\E s \in Searcher : \E o \in {"ok", "session", "manual", "account"} : Retry2(s, o))
+  \/ (\E s \in Searcher : \E o \in Kinds \cup {"ok"} :
+        Retry1(s, o) \/ Retry2(s, o) \/ Retry3(s, o))
+  \/ (\E s \in Searcher : \E solved \in BOOLEAN : Wait(s, solved))
 
 Spec == Init /\ [][Next]_vars
 
@@ -111,18 +103,16 @@ InvTypeOK ==
   /\ kind \in [Searcher -> Kinds \cup {None}]
   /\ chrome \in {"headless", "visible"}
 
-\* Non-recoverable blocks never trigger a visible retry.
-InvAccountNeverRetries == \A s \in Searcher : kind[s] = "account" => phase[s] \notin {"retry1", "retry2"}
+\* An account wall never leads to another try, nor to a wait for a person.
+InvAccountNeverRetries == \A s \in Searcher :
+  kind[s] = "account" => phase[s] \in {"blocked", "failed"}
 
-\* Retry depth is bounded: phases only move forward.
-InvPhaseMonotone == \A s \in Searcher : phase[s] \in Phases
-
-\* Retry and hold phases are only reachable through Escalate, which leaves
-\* the browser visible.  (done/failed may also arise from FailFast, the
-\* legitimate no-escalation path, so they are not constrained here.)
-InvNoSecondEscalation == \A s \in Searcher : phase[s] \in {"retry1", "retry2", "hold"} => chrome = "visible"
+\* A person is only asked for where there is a window, and it stays open.
+InvWindowWhileRetrying == \A s \in Searcher :
+  phase[s] \in {"retry1", "retry2", "waiting", "retry3", "hold"} => chrome = "visible"
 
 =============================================================================
 \* Modification History
 \* Created 2026-08 (engine-removal session, second modeling round)
+\* 2027-01 one retry for a single engine and for all; account walls end it (#73)
 =============================================================================

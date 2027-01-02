@@ -75,6 +75,15 @@ describe("a new engine needs only an extractor and a row", () => {
 	};
 	writeFileSync(table, readFileSync(table, "utf8").replace(start, `${start} oracle: ${JSON.stringify(row)},`));
 	mkdirSync(copy.path("extractors"));
+	const log = copy.path("log");
+	writeFileSync(
+		copy.path("src", "search", "chrome.mjs"),
+		`import { appendFileSync } from "node:fs";
+		const log = (did) => appendFileSync(${JSON.stringify(log)}, did + " ");
+		export const ensureChrome = async () => log("chrome");
+		export const openNewTab = async (url) => (log("open " + url), "tab1");
+		export const closeTab = async (tab) => log("close " + tab);`,
+	);
 	const answerWith = (code) => writeFileSync(copy.path("extractors", "oracle.mjs"), code);
 
 	test("the tool and --help offer it", async () => {
@@ -85,9 +94,9 @@ describe("a new engine needs only an extractor and a row", () => {
 		assert.match(contract.ENGINES_TEXT_CLI, /oracle \(o\)/);
 	});
 	test("it is asked again in a visible Chrome", async () => {
-		const { findHeadlessBlockedEngines } = await copy.load("src", "search", "recovery.mjs");
+		const { findBlockedEngines } = await copy.load("src", "search", "recovery.mjs");
 		const blocked = { error: "Cloudflare verification" };
-		assert.deepEqual(findHeadlessBlockedEngines({ oracle: blocked, google: blocked }), ["oracle"]);
+		assert.deepEqual(findBlockedEngines({ oracle: blocked, google: blocked }), ["oracle"]);
 	});
 	test("it is asked, and stopped at its time limit", async () => {
 		const { runExtractor } = await copy.load("src", "search", "run-extractor.mjs");
@@ -98,7 +107,27 @@ describe("a new engine needs only an extractor and a row", () => {
 	});
 	test("it can combine the answers", async () => {
 		const { runSynthesisPrompt } = await copy.load("src", "search", "synthesis-runner.mjs");
-		answerWith(`console.log(JSON.stringify({ answer: "both" }))`);
-		assert.equal((await runSynthesisPrompt("o", "p")).answer, "both");
+		answerWith("console.log(JSON.stringify({ answer: process.argv.slice(2).join(' ') }))");
+		assert.equal((await runSynthesisPrompt("o", "p")).answer, "--stdin --tab tab1");
+		// Recurrence: research left a tab open for everything it asked Gemini.
+		assert.equal(readFileSync(log, "utf8"), "chrome open https://oracle.example/ close tab1 ");
+	});
+	test("its tab is closed when it can't", async () => {
+		const { runSynthesisPrompt } = await copy.load("src", "search", "synthesis-runner.mjs");
+		writeFileSync(log, "");
+		answerWith("process.exitCode = 1");
+		await assert.rejects(runSynthesisPrompt("o", "p"));
+		assert.match(readFileSync(log, "utf8"), /close tab1 $/);
+	});
+	// Recurrence: it was always asked headlessly, so a research run in a window closed that window for every question.
+	test("it combines them in the window that the search runs in", async () => {
+		const { runSynthesisPrompt } = await copy.load("src", "search", "synthesis-runner.mjs");
+		answerWith("console.log(JSON.stringify({ answer: process.env.GREEDY_SEARCH_VISIBLE }))");
+		process.env.GREEDY_SEARCH_VISIBLE = "1";
+		try {
+			assert.equal((await runSynthesisPrompt("o", "p")).answer, "1");
+		} finally {
+			delete process.env.GREEDY_SEARCH_VISIBLE;
+		}
 	});
 });

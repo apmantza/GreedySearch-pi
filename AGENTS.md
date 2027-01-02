@@ -31,7 +31,7 @@ There is intentionally no Pi skill file; the package exposes only the `greedysea
   - `pi.extensions: ["./index.ts"]`
 - The main extension entrypoint is `index.ts`.
 - Tool registration lives in `src/tools/greedy-search-handler.ts`.
-- CLI orchestration lives in `bin/search.mjs`.
+- The CLI is `bin/search.mjs`: it reads the request and hands it on. `src/search/ask-engines.mjs` asks engines, one or several; `src/search/council.mjs` brings the answers of `all` together.
 - Engine extractors live in `extractors/`; the one list of engines is `src/engines.mjs`.
 
 ## Dedicated Chrome only — never pollute main Chrome
@@ -124,18 +124,19 @@ Important behavior:
 
 ## Recovery policy
 
-Recovery helpers live in `src/search/recovery.mjs`.
+`src/search/visible-retry.mjs` asks blocked engines again in a window, for one engine and for `all` alike. `src/search/recovery.mjs` says which failures count as blocked.
 
-Current automatic headless → visible recovery applies to **Perplexity**, **ChatGPT**, and **Semantic Scholar**. Google is intentionally not included unless requested.
+It applies to **Perplexity**, **ChatGPT**, and **Semantic Scholar** (`retryVisible` in `src/engines.mjs`). Google is intentionally not included unless requested.
 
-Recovery triggers include timeout, verification/captcha/Cloudflare/Turnstile, missing input, ask-input, clipboard/copy failures.
+Recovery triggers include timeout, verification/captcha/Cloudflare/Turnstile, missing input, ask-input, clipboard/copy failures. A sign-in page or a used-up allowance is never asked again: no window changes that.
 
 Important behavior:
 
-- `engine: "all"` retries blocked recovery engines in visible mode.
-- Single-engine calls to recovery engines also retry visible when blocked.
+- Each blocked engine gets two tries in the window. When it is still blocked, the search waits up to two minutes (`GREEDY_SEARCH_CHALLENGE_WAIT_MS`) for somebody to solve the challenge, and then asks once more.
+- `src/search/challenge-detect.mjs` looks at the page for that, not at cookies: Cloudflare's are hidden from the page's own scripts.
 - Recovery can run even in `fast` mode because a blocked search otherwise returns no result.
-- If manual verification is needed, leave visible Chrome open and return a clear rerun instruction instead of killing the browser.
+- If nobody solved it, leave visible Chrome open and return a clear rerun instruction instead of killing the browser. In every other case the search goes back to headless and closes its tabs.
+- When no window can open, as on a server without a screen, the other engines' answers still come back.
 
 ## Engine notes
 

@@ -37,7 +37,7 @@ async function check(engine) {
 	let tab;
 	try {
 		tab = await openNewTab(ENGINES[engine].url);
-		return wrongWith(engine, await runExtractor(engine, QUESTION, tab));
+		return wrongWith(engine, await runExtractor(engine, QUESTION, { tab }));
 	} catch ({ message }) {
 		// An extractor's message is all it logged; its own error says what to do.
 		return message.match(/^Error: (.+)/m)?.[1] ?? message.split("\n")[0];

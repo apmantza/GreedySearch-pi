@@ -83,7 +83,7 @@ export function parseSearchArgs(argv) {
 			engine === "all" && !fast && (on("--synthesize") || oldSynthesisDepth),
 		grounded: deep,
 		synthesizer: flags.get("--synthesizer"),
-		fetchTopSource: on("--fetch-top-source"),
+		topSource: on("--fetch-top-source"),
 		inline: on("--inline"),
 		outFile: flags.get("--out"),
 		research:

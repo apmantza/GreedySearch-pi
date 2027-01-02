@@ -4,11 +4,9 @@
 // configured browser engine. Gemini remains the default synthesizer; ChatGPT is
 // supported for users who opt in via ~/.pi/greedyconfig or --synthesizer.
 
-import { spawn } from "node:child_process";
-import { join } from "node:path";
-import { endWithThisProcess } from "../utils/child.mjs";
 import { ENGINES, findEngine, SYNTHESIZERS } from "../engines.mjs";
-import { GREEDY_PROFILE_DIR } from "./constants.mjs";
+import { closeTab, ensureChrome, openNewTab } from "./chrome.mjs";
+import { runExtractor } from "./run-extractor.mjs";
 import {
 	buildSynthesisPrompt,
 	getEngineSummaryKeys,
@@ -17,102 +15,41 @@ import {
 } from "./synthesis.mjs";
 import { buildSourceRegistry } from "./sources.mjs";
 
-const __dir =
-	import.meta.dirname ||
-	new URL(".", import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1");
-
 /** Its name in src/engines.mjs, whichever way it is written. */
 export function normalizeSynthesizer(synthesizer = "gemini") {
 	return findEngine(synthesizer || "gemini") ?? String(synthesizer);
 }
 
+/** Asks it in a tab of its own, in whichever mode this search runs Chrome. */
 export async function runSynthesisPrompt(
 	synthesizer,
 	prompt,
-	{ tabPrefix = null, timeoutMs = 180000, visible = null } = {},
+	{ timeoutMs = 180_000 } = {},
 ) {
-	const normalizedSynthesizer = normalizeSynthesizer(synthesizer);
-	if (!SYNTHESIZERS.includes(normalizedSynthesizer)) {
+	const engine = normalizeSynthesizer(synthesizer);
+	if (!SYNTHESIZERS.includes(engine)) {
 		throw new Error(
 			`Unsupported synthesizer "${synthesizer}". Supported: ${SYNTHESIZERS.join(", ")}`,
 		);
 	}
-
-	const script = ENGINES[normalizedSynthesizer].extractor;
-	return new Promise((resolve, reject) => {
-		const extraArgs = tabPrefix ? ["--tab", String(tabPrefix)] : [];
-		// Strip inherited visible-mode flags so a stale GREEDY_SEARCH_VISIBLE=1
-		// in the parent process doesn't force visible Chrome. Callers that
-		// genuinely want visible synthesis should pass visible: true explicitly.
-		const childEnv = {
-			...process.env,
-			CDP_PROFILE_DIR: GREEDY_PROFILE_DIR,
-		};
-		if (visible !== true) {
-			delete childEnv.GREEDY_SEARCH_VISIBLE;
-			delete childEnv.GREEDY_SEARCH_ALWAYS_VISIBLE;
-		} else {
-			childEnv.GREEDY_SEARCH_VISIBLE = "1";
-			childEnv.GREEDY_SEARCH_ALWAYS_VISIBLE = "1";
-		}
-		const proc = endWithThisProcess(
-			spawn(
-				process.execPath,
-				[join(__dir, "..", "..", "extractors", script), "--stdin", ...extraArgs],
-				{
-					stdio: ["pipe", "pipe", "pipe"],
-					env: childEnv,
-				},
-			),
-		);
-		// Pipe prompts via stdin to avoid leaking them in process tables.
-		proc.stdin.write(prompt);
-		proc.stdin.end();
-		let out = "";
-		let err = "";
-		proc.stdout.on("data", (d) => (out += d));
-		proc.stderr.on("data", (d) => (err += d));
-		const t = setTimeout(() => {
-			proc.kill();
-			reject(
-				new Error(
-					`${normalizedSynthesizer} prompt timed out after ${timeoutMs / 1000}s`,
-				),
-			);
-		}, timeoutMs);
-		proc.on("close", (code) => {
-			clearTimeout(t);
-			if (code !== 0) {
-				reject(
-					new Error(err.trim() || `${normalizedSynthesizer} extractor failed`),
-				);
-				return;
-			}
-			try {
-				resolve(JSON.parse(out.trim()));
-			} catch {
-				reject(
-					new Error(`bad JSON from ${normalizedSynthesizer}: ${out.slice(0, 100)}`),
-				);
-			}
-		});
-	});
+	// A search of a research run may have left it in another mode, or it was idle for too long.
+	await ensureChrome();
+	const tab = await openNewTab(ENGINES[engine].url);
+	try {
+		return await runExtractor(engine, prompt, { tab, timeLimitMs: timeoutMs });
+	} finally {
+		await closeTab(tab);
+	}
 }
 
-// Backward-compatible Gemini helper used by research mode internals.
-export async function runGeminiPrompt(prompt, options = {}) {
-	return runSynthesisPrompt("gemini", prompt, options);
-}
+/** What research asks: how to search, what the sources say, and the report. */
+export const runGeminiPrompt = (prompt, options) =>
+	runSynthesisPrompt("gemini", prompt, options);
 
 export async function synthesizeResults(
 	query,
 	results,
-	{
-		grounded = false,
-		tabPrefix = null,
-		visible = null,
-		synthesizer = "gemini",
-	} = {},
+	{ grounded = false, synthesizer = "gemini" } = {},
 ) {
 	const normalizedSynthesizer = normalizeSynthesizer(synthesizer);
 	const sources = Array.isArray(results._sources)
@@ -120,11 +57,7 @@ export async function synthesizeResults(
 		: buildSourceRegistry(results);
 	const prompt = buildSynthesisPrompt(query, results, sources, { grounded });
 
-	const raw = await runSynthesisPrompt(normalizedSynthesizer, prompt, {
-		tabPrefix,
-		timeoutMs: 180000,
-		visible,
-	});
+	const raw = await runSynthesisPrompt(normalizedSynthesizer, prompt);
 	let structured = parseStructuredJson(raw.answer || "");
 
 	// Detect if the synthesizer echoed back the engine summaries instead of a
@@ -152,12 +85,4 @@ export async function synthesizeResults(
 		// Backward-compatible field for existing consumers.
 		geminiSources: normalizedSynthesizer === "gemini" ? raw.sources || [] : [],
 	};
-}
-
-// Backward-compatible all-search synthesis helper.
-export async function synthesizeWithGemini(query, results, options = {}) {
-	return synthesizeResults(query, results, {
-		...options,
-		synthesizer: "gemini",
-	});
 }
