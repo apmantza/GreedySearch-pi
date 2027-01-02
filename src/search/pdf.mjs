@@ -1,67 +1,45 @@
-// src/search/pdf.mjs — PDF text extraction helpers
-//
-// Adapted from pi-webaio's PDF pipeline. `pdf-parse` is loaded lazily so the
-// package remains importable even when optional native canvas bindings are not
-// available. PDF extraction is only attempted for actual PDF source fetches.
+// src/search/pdf.mjs — The text of a PDF
 
-function ensurePdfDomPolyfills() {
-	if (typeof globalThis.DOMMatrix === "undefined") {
-		globalThis.DOMMatrix = class DOMMatrix {
-			constructor(_init = undefined) {}
-			multiplySelf() {
-				return this;
-			}
-			preMultiplySelf() {
-				return this;
-			}
-			translateSelf() {
-				return this;
-			}
-			scaleSelf() {
-				return this;
-			}
-			rotateSelf() {
-				return this;
-			}
-		};
+/**
+ * A page's text. The library puts a space into a gap, but not where the text goes on further left, as it can between
+ * the columns of a table: there, 62.5 and 69 would become 62.569. An accent is a smaller step back, within a word.
+ */
+function pageText(items) {
+	let text = "";
+	let endsAt = 0;
+	for (const { str, transform, width, height, hasEOL } of items) {
+		const x = transform[4];
+		if (str.trim()) {
+			if (endsAt - x > height && text && !/\s$/.test(text)) text += " ";
+			endsAt = x + width;
+		}
+		text += str;
+		if (hasEOL) text += "\n";
 	}
-	if (typeof globalThis.ImageData === "undefined") {
-		globalThis.ImageData = class ImageData {
-			constructor(data = undefined, width = 0, height = 0) {
-				this.data = data;
-				this.width = width;
-				this.height = height;
-			}
-		};
-	}
-	if (typeof globalThis.Path2D === "undefined") {
-		globalThis.Path2D = class Path2D {
-			constructor(_path = undefined) {}
-		};
-	}
-}
-
-async function loadPdfParseCtor() {
-	ensurePdfDomPolyfills();
-	const mod = await import("pdf-parse");
-	const ctor = mod.PDFParse ?? mod.default;
-	if (!ctor) throw new Error("pdf-parse did not export PDFParse");
-	return ctor;
+	return text;
 }
 
 export async function extractPdfMarkdown(buffer, url) {
 	try {
-		const PDFParseCtor = await loadPdfParseCtor();
-		const parser = new PDFParseCtor({ data: new Uint8Array(buffer) });
-		await parser.load();
-		const data = await parser.getText();
-		const text = data.text?.trim();
-		if (!text) return null;
-		return {
-			title: new URL(url).pathname.split("/").pop() || "Document.pdf",
-			content: `## PDF Content (${data.total} pages)\n\n${text}`,
-			pages: data.total,
-		};
+		// Loaded on first use: most searches meet no PDF.
+		const { getDocumentProxy } = await import("unpdf");
+		const pdf = await getDocumentProxy(new Uint8Array(buffer));
+		try {
+			const pages = [];
+			for (let number = 1; number <= pdf.numPages; number++) {
+				const page = await pdf.getPage(number);
+				pages.push(pageText((await page.getTextContent()).items));
+			}
+			const text = pages.join("\n").trim();
+			if (!text) return null;
+			return {
+				title: new URL(url).pathname.split("/").pop() || "Document.pdf",
+				content: `## PDF Content (${pdf.numPages} pages)\n\n${text}`,
+				pages: pdf.numPages,
+			};
+		} finally {
+			await pdf.loadingTask.destroy();
+		}
 	} catch (error) {
 		return { error: error.message || String(error) };
 	}

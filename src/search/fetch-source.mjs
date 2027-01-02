@@ -161,18 +161,24 @@ function isLikelyPdfUrl(url) {
 	}
 }
 
-async function fetchPdfSourceHttp(url, maxChars = 8000) {
-	const privateCheck = isPrivateUrl(url);
-	if (privateCheck.blocked) {
-		return {
-			url,
-			finalUrl: url,
-			status: 403,
-			error: `Blocked: ${privateCheck.reason}`,
-			source: "pdf-http",
-		};
-	}
+/** The answer for an address in a private network, or nothing when `finalUrl` isn't one. */
+function refusePrivate(url, finalUrl = url) {
+	const { blocked, reason } = isPrivateUrl(finalUrl);
+	if (!blocked) return undefined;
+	return {
+		url,
+		finalUrl,
+		title: "",
+		content: null,
+		snippet: "",
+		contentChars: 0,
+		status: 403,
+		error: `Blocked: ${reason}`,
+		source: "refused",
+	};
+}
 
+async function fetchPdfSourceHttp(url, maxChars = 8000) {
 	const controller = new AbortController();
 	const timeoutId = setTimeout(() => controller.abort(), 20000);
 	const start = Date.now();
@@ -189,6 +195,8 @@ async function fetchPdfSourceHttp(url, maxChars = 8000) {
 
 		const contentType = response.headers.get("content-type") || "";
 		const finalUrl = response.url || url;
+		const refused = refusePrivate(url, finalUrl);
+		if (refused) return refused;
 		const contentLength = Number.parseInt(
 			response.headers.get("content-length") || "0",
 			10,
@@ -261,6 +269,8 @@ async function fetchPdfSourceHttp(url, maxChars = 8000) {
 
 export async function fetchSourceContent(url, maxChars = 8000) {
 	const start = Date.now();
+	const refused = refusePrivate(url);
+	if (refused) return refused;
 
 	if (isLikelyPdfUrl(url)) {
 		const pdfResult = await fetchPdfSourceHttp(url, maxChars);
@@ -356,6 +366,16 @@ export async function fetchSourceContent(url, maxChars = 8000) {
 		};
 	}
 
+	// It redirects to a private address: Chrome would go there too.
+	const redirected = refusePrivate(url, httpResult.finalUrl);
+	if (redirected) return redirected;
+
+	// A PDF whose address doesn't say so, like arXiv's.
+	if (httpResult.contentType?.includes("application/pdf")) {
+		const pdfResult = await fetchPdfSourceHttp(httpResult.finalUrl, maxChars);
+		if (pdfResult?.content) return { ...pdfResult, url };
+	}
+
 	// HTTP failed — try Chrome Network.loadNetworkResource (authentic TLS).
 	// Only attempted if the HTTP error is retryable (network/TLS issues).
 	if (httpResult.needsBrowser) {
@@ -436,6 +456,8 @@ async function fetchSourceContentBrowser(url, maxChars = 8000) {
 		]);
 
 		const parsed = JSON.parse(content);
+		const refused = refusePrivate(url, parsed.url || url);
+		if (refused) return refused;
 		const finalContent = trimContentHeadTail(parsed.content, maxChars);
 
 		return {
