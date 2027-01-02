@@ -1,6 +1,6 @@
 # Setup
 
-You need Chrome or Chromium, and Node.js 20.11 or newer. Chrome is found by itself;
+You need Chrome or Chromium, and Node.js 22.22.2 or newer. Chrome is found by itself;
 set `CHROME_PATH` if it is somewhere unusual.
 
 ## Pi

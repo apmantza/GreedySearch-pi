@@ -17,7 +17,7 @@ This is one for your agent.
 
 ## Install
 
-You need Chrome or Chromium, and Node.js 20.11 or newer.
+You need Chrome or Chromium, and Node.js 22.22.2 or newer.
 
 ```bash
 pi install npm:@apmantza/greedysearch-pi

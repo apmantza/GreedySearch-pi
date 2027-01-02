@@ -10,6 +10,7 @@
 
 ### Changed
 
+- **Node 22.22.2 or newer is needed** (`package.json`) — or 24.15 and up. jsdom, which reads pages, asks for it; the package still said 20.11.
 - **A much smaller install** (`src/search/pdf.mjs`) — 32 MB instead of 149 MB: PDFs are read with `unpdf` instead of `pdf-parse`, which brought a 58 MB drawing library along. Nothing is lost from the text.
 - **Shorter docs, each for one reader** — the README has only what the tool is and how to start; setup, troubleshooting, engines and inner workings have a page each in `docs/`, and `AGENTS.md` keeps the rules and says what to read.
 

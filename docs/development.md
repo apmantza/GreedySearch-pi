@@ -7,7 +7,7 @@ npm install
 npm test
 ```
 
-GreedySearch runs on Node.js 20.11+, its tests need 22+. Nothing is compiled.
+GreedySearch runs on Node.js 22.22.2+. Nothing is compiled.
 
 ## Where things are
 

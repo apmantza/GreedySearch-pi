@@ -6,7 +6,7 @@ A new version in `package.json` on `master` is a release:
 ## Make one
 
 1. Set the version in `package.json` and `package-lock.json`
-   (`npm version <version> --no-git-tag-version`).
+   (`npm version <version> --no-git-tag-version`), and in `roam/plugin.json`.
    - **Patch** (`2.1.7`): fixes and inner changes.
    - **Minor** (`2.2.0`): new features, engines or parameters.
    - **Major** (`3.0.0`): people must change something to upgrade. Say what in the
