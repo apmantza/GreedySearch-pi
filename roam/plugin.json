@@ -1,7 +1,7 @@
 {
 	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
 	"name": "greedysearch",
-	"version": "2.1.6",
+	"version": "3.0.0",
 	"title": "Greedy Search",
 	"description": "Ask a council of AIs for a second opinion: Perplexity, Google AI, ChatGPT and Gemini. Cited research for hard questions. No API keys.",
 	"icon": "search",

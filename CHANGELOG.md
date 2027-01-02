@@ -4,13 +4,30 @@
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [3.0.0] — 2027-01-02
+
+### Breaking
+
+- **The tool `greedy_search` is now called `greedysearch`** — change it in prompts, permissions and MCP settings.
+- **`synthesize` is on unless you say `false`** — all engines asked together give one combined answer.
+- **`researchScale` replaces `breadth`, `iterations` and `maxSources`** — it takes `quick`, `standard` or `deep`.
+- **`visible` replaces `headless` and `alwaysVisible`, and `depth` has only `research`** — for agents; the command line keeps its options.
+- **`fullAnswer`, `synthesizer`, `researchOutDir` and `writeResearchBundle` are gone** — answers are always whole, and `~/.pi/greedyconfig` sets who combines them.
+- **Bing Copilot and Logically are gone** — take them out of `~/.pi/greedyconfig`.
+- **Node.js 22.22.2 or newer is needed, or 24.15 and up** — jsdom asks for it.
+
+### Added
+
 - **A check that every engine still answers** (`scripts/check-engines.mjs`, `npm run check:engines`) — asks each one the same question, and says which gave a wrong answer, no sources, or an error. `docs/development.md` shows how to run it every week and get a notification when one fails.
 
 - **A native Pi Roam plugin** (`roam/`, `src/search-bin.mjs`, `scripts/test-pi-roam-plugin.mjs`) — this package is now also a Pi Roam plugin: agents get `greedysearch__tools__search` in code mode, each workspace has its own switch, default locale and visible/headless setting, and calls show as cards in the transcript. Needs Pi Roam 1.12 or newer; see `roam/README.md`. Results carry `ok`, which is false with the reason in `error` when no engine answered. Searches may take 5 minutes (`GREEDY_SEARCH_TIMEOUT_MS`), keep their files in the session's own folder, and stop with their extractors when the run is cancelled. `npm run test:pi-roam` checks the packed plugin in a real Pi Roam (Node 26.15.1+), in CI too; `-- --live` adds a real search. The package now has an `exports` map, so deep imports by package name other than `./roam/contract.ts` and `./search-bin` no longer resolve.
 
 ### Changed
 
-- **Node 22.22.2 or newer is needed** (`package.json`) — or 24.15 and up. jsdom, which reads pages, asks for it; the package still said 20.11.
 - **A much smaller install** (`src/search/pdf.mjs`) — 32 MB instead of 149 MB: PDFs are read with `unpdf` instead of `pdf-parse`, which brought a 58 MB drawing library along. Nothing is lost from the text.
 - **Shorter docs, each for one reader** — the README has only what the tool is and how to start; setup, troubleshooting, engines and inner workings have a page each in `docs/`, and `AGENTS.md` keeps the rules and says what to read.
 
