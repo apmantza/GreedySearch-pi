@@ -5,7 +5,17 @@
 	"type": "module",
 	"keywords": [
 		"pi-package",
-		"pi-roam-plugin"
+		"pi-roam-plugin",
+		"ai-agents",
+		"browser-automation",
+		"chatgpt",
+		"deep-research",
+		"gemini",
+		"google-ai",
+		"llm",
+		"mcp-server",
+		"perplexity",
+		"second-opinion"
 	],
 	"repository": {
 		"type": "git",
