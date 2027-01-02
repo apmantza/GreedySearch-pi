@@ -10,7 +10,6 @@ import {
 	commandLineMatchesGreedyChrome,
 	detectHeadlessFromChromeCommandLine,
 	getPortPid,
-	isChromeHeadless,
 } from "../src/search/browser-lifecycle.mjs";
 import { projectCopy } from "./helpers.mjs";
 
@@ -44,11 +43,10 @@ test("chrome mode: live headless command line detected", () =>
 	assert.equal(detectHeadlessFromChromeCommandLine(`${visible} --headless=new`), true));
 test("chrome mode: ignores child renderer processes", () =>
 	assert.equal(detectHeadlessFromChromeCommandLine(renderer), null));
-test("stale cleanup: Windows backslash profile path verifies as GreedySearch Chrome", () =>
+test("our Chrome: Windows backslash profile path verifies as GreedySearch Chrome", () =>
 	assert.ok(commandLineMatchesGreedyChrome(visible, profile)));
-test("stale cleanup: renderer child is not treated as browser process", () =>
+test("our Chrome: renderer child is not treated as browser process", () =>
 	assert.ok(!commandLineMatchesGreedyChrome(renderer, profile)));
-test("isChromeHeadless: function exists", () => assert.equal(typeof isChromeHeadless, "function"));
 
 // Recurrence: each was closed through the first tab in the list. When that one was closing too, the others stayed open.
 test("closing tabs: Chrome is asked for each one, through no other tab", async () => {

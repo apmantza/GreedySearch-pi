@@ -104,7 +104,13 @@ async function main() {
 		await takeTurn();
 		process.stderr.write("PROGRESS:turn:start\n");
 	}
-	await ensureChrome();
+	try {
+		await ensureChrome();
+	} catch (error) {
+		// What to do about it, without a stack trace around it. Ends here: what runs on that port may not be ours to touch.
+		process.stderr.write(`[greedysearch] ${error.message}\n`);
+		process.exit(1);
+	}
 
 	// Track activity for headless idle timeout
 	touchActivity();

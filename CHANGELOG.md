@@ -46,6 +46,12 @@
 
 ### Fixed
 
+- **A search no longer ends other programs** (`src/search/launcher.mjs`, `src/search/chrome.mjs`) — when another program used port 9222, for example your own browser with debugging on, every search killed it. Now the search says which program has the port and leaves it alone.
+
+- **`GREEDY_SEARCH_IDLE_TIMEOUT_MINUTES=0` means never** (`src/search/chrome.mjs`) — it was read as the default, 5 minutes. The same goes for `GREEDY_SEARCH_VISIBLE_IDLE_TIMEOUT_MINUTES`.
+
+- **The engine check knows when it is offline** (`scripts/check-engines.mjs`) — it reported every engine as broken. It now says that nothing was checked, and ends with 2.
+
 - **Gemini's structured answers can be read** (`src/search/model-json.mjs`, `extractors/gemini.mjs`, `extractors/gemini-page.mjs`) — when a question had to do with quotes or backslashes, research and combined answers often failed with "Gemini returned invalid structured JSON", or lost backslashes. They are now asked for in a code block. Gemini's answer is also no longer read from the page, without its formatting, just because it is shorter than the question.
 
 - **Combined answers keep their formatting** (`src/search/synthesis.mjs`) — headings, lists and code came out as one line, cut at 4000 characters.

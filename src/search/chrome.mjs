@@ -1,4 +1,4 @@
-// src/search/chrome.mjs — Chrome launch, probe, port file management, and CDP wrapper
+// src/search/chrome.mjs — Chrome for a search: running in the right mode, its tabs, and the CDP wrapper
 //
 // Extracted from search.mjs to reduce file complexity.
 //
@@ -14,65 +14,50 @@ import { spawn } from "node:child_process";
 import {
 	existsSync,
 	readFileSync,
-	renameSync,
-	unlinkSync,
 	writeFileSync,
 } from "node:fs";
-import http from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
 	cdp as _cdp,
 	injectHeadlessStealth,
 } from "../../extractors/common.mjs";
 import { ENGINES } from "../engines.mjs";
 import {
-	ACTIVE_PORT_FILE,
+	ACTIVITY_FILE,
 	GREEDY_PORT,
 } from "./constants.mjs";
-import {
-	readMetadata,
-	touchActivity as touchActivityBL,
-	acquireLaunchLock,
-	cleanupStaleSessions,
-	isChromeHeadless,
-	registerClient,
-} from "./browser-lifecycle.mjs";
+import { isChromeHeadless } from "./browser-lifecycle.mjs";
 import { stopChrome } from "./launcher.mjs";
 import { httpGet } from "./minimize.mjs";
 
-const __dir =
-	import.meta.dirname ||
-	new URL(".", import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1");
+const LAUNCHER = fileURLToPath(new URL("../../bin/launch.mjs", import.meta.url));
 
 // ─── Mode-specific idle timeouts ─────────────────────────────────────
 // Headless: cheap to restart, aggressive cleanup after short idle.
 // Visible: user invested time in captcha/cookies — long grace period.
 
-const _tmp = tmpdir().replaceAll("\\", "/");
-const ACTIVITY_FILE = `${_tmp}/greedysearch-chrome-last-activity`;
+/** 0 means never. */
+const minutes = (value, standard) => {
+	const number = Number.parseInt(value, 10);
+	return Number.isNaN(number) ? standard : number;
+};
 
-/** Headless idle timeout (default 5 min). Set to 0 to disable. */
-const HEADLESS_IDLE_TIMEOUT_MINUTES =
-	Number.parseInt(process.env.GREEDY_SEARCH_IDLE_TIMEOUT_MINUTES || "5", 10) ||
-	5;
+/** Headless idle timeout (default 5 min). */
+const HEADLESS_IDLE_TIMEOUT_MINUTES = minutes(
+	process.env.GREEDY_SEARCH_IDLE_TIMEOUT_MINUTES,
+	5,
+);
 
 /** Visible idle timeout (default 60 min). Much longer — captcha/cookie investment. */
-const VISIBLE_IDLE_TIMEOUT_MINUTES =
-	Number.parseInt(
-		process.env.GREEDY_SEARCH_VISIBLE_IDLE_TIMEOUT_MINUTES || "60",
-		10,
-	) || 60;
+const VISIBLE_IDLE_TIMEOUT_MINUTES = minutes(
+	process.env.GREEDY_SEARCH_VISIBLE_IDLE_TIMEOUT_MINUTES,
+	60,
+);
 
 /** Record that Chrome was just used / is active right now */
 export function touchActivity() {
 	try {
 		writeFileSync(ACTIVITY_FILE, String(Date.now()), "utf8");
-	} catch {}
-	// Also update structured metadata if it exists
-	try {
-		const md = readMetadata();
-		if (md) touchActivityBL(md);
 	} catch {}
 }
 
@@ -215,218 +200,34 @@ export async function closeTabs(targetIds) {
 	await cdp(["list"]).catch(() => null);
 }
 
-export function probeGreedyChrome(timeoutMs = 3000) {
-	return new Promise((resolve) => {
-		const req = http.get(
-			`http://localhost:${GREEDY_PORT}/json/version`,
-			(res) => {
-				res.resume();
-				resolve(res.statusCode === 200);
-			},
-		);
-		req.on("error", () => resolve(false));
-		req.setTimeout(timeoutMs, () => {
-			req.destroy();
-			resolve(false);
-		});
-	});
+export async function probeGreedyChrome(timeoutMs = 3000) {
+	return (await httpGet(`http://localhost:${GREEDY_PORT}/json/version`, timeoutMs)).ok;
 }
 
-export async function refreshPortFile() {
-	const LOCK_FILE = `${ACTIVE_PORT_FILE}.lock`;
-	const TEMP_FILE = `${ACTIVE_PORT_FILE}.tmp`;
-	const LOCK_STALE_MS = 5000;
-	const LOCK_WAIT_MS = 1000;
-
-	// File-based lock with exclusive create + stale lock recovery
-	const lockAcquired = await new Promise((resolve) => {
-		const start = Date.now();
-		const tryLock = () => {
-			try {
-				const payload = JSON.stringify({ pid: process.pid, ts: Date.now() });
-				writeFileSync(LOCK_FILE, payload, { encoding: "utf8", flag: "wx" });
-				resolve(true);
-			} catch (e) {
-				if (e?.code !== "EEXIST") {
-					if (Date.now() - start < LOCK_WAIT_MS) {
-						setTimeout(tryLock, 50);
-					} else {
-						resolve(false);
-					}
-					return;
-				}
-
-				try {
-					const lockRaw = readFileSync(LOCK_FILE, "utf8").trim();
-					const parsed = lockRaw.startsWith("{")
-						? JSON.parse(lockRaw)
-						: { ts: Number(lockRaw) };
-					const lockTime = Number(parsed?.ts) || 0;
-
-					if (lockTime > 0 && Date.now() - lockTime > LOCK_STALE_MS) {
-						try {
-							unlinkSync(LOCK_FILE);
-						} catch {}
-					}
-
-					if (Date.now() - start < LOCK_WAIT_MS) {
-						setTimeout(tryLock, 50);
-					} else {
-						resolve(false);
-					}
-				} catch {
-					if (Date.now() - start < LOCK_WAIT_MS) {
-						setTimeout(tryLock, 50);
-					} else {
-						resolve(false);
-					}
-				}
-			}
-		};
-		tryLock();
-	});
-
-	try {
-		const body = await new Promise((res, rej) => {
-			const req = http.get(`http://localhost:${GREEDY_PORT}/json/version`, (r) => {
-				let b = "";
-				r.on("data", (d) => (b += d));
-				r.on("end", () => res(b));
-			});
-			req.on("error", rej);
-			req.setTimeout(3000, () => {
-				req.destroy();
-				rej(new Error("timeout"));
-			});
-		});
-		const { webSocketDebuggerUrl } = JSON.parse(body);
-		const wsPath = new URL(webSocketDebuggerUrl).pathname;
-
-		// Atomic write: write to temp file, then rename
-		if (lockAcquired) {
-			writeFileSync(TEMP_FILE, `${GREEDY_PORT}\n${wsPath}`, "utf8");
-			try {
-				unlinkSync(ACTIVE_PORT_FILE);
-			} catch {}
-			renameSync(TEMP_FILE, ACTIVE_PORT_FILE);
-		}
-	} catch {
-		/* best-effort — launch.mjs already wrote the file on first start */
-	} finally {
-		if (lockAcquired) {
-			try {
-				unlinkSync(LOCK_FILE);
-			} catch {}
-		}
-	}
-}
-
+/**
+ * Has GreedySearch's Chrome run, in the mode the environment asks for.
+ * @throws with the launcher's reason when it cannot, such as another program on its port
+ */
 export async function ensureChrome() {
-	// Research children inherit a live Chrome from their parent — the parent
-	// owns the lifecycle (idle checks, mode switches), so a child only needs
-	// to confirm the port is up before proceeding.
-	if (process.env.GREEDY_SEARCH_RESEARCH_CHILD && (await probeGreedyChrome())) {
-		await refreshPortFile();
-		try {
-			const md = readMetadata();
-			if (md) {
-				touchActivityBL(md);
-				registerClient(md);
-			}
-		} catch {}
+	// The parent of a research child has seen to it, and decides when it stops or changes mode.
+	if (process.env.GREEDY_SEARCH_RESEARCH_CHILD && (await probeGreedyChrome()))
 		return;
-	}
+	await checkAndKillIdle();
 
-	// ── Stale session cleanup (once per process) + mode-specific idle check ──
-	cleanupStaleSessions();
-	const wasKilled = await checkAndKillIdle();
-
-	let ready = wasKilled ? false : await probeGreedyChrome();
-	if (!ready && !wasKilled) {
-		await new Promise((r) => setTimeout(r, 500));
-		ready = await probeGreedyChrome();
-	}
-
-	// If Chrome is running but in wrong mode, kill it so we relaunch in the correct mode.
-	let forceRelaunch = false;
-	if (ready) {
-		const headless = isChromeHeadless();
-		const wantsVisible = process.env.GREEDY_SEARCH_VISIBLE === "1";
-		if (!wantsVisible && !headless) {
-			// Headless requested (default) but visible Chrome is running — switch back
-			process.stderr.write(
-				"[greedysearch] Visible Chrome detected — switching to headless mode...\n",
-			);
-			await killChrome();
-			forceRelaunch = true;
-		} else if (wantsVisible && headless) {
-			// Visible requested but headless Chrome is running — switch
-			process.stderr.write(
-				"[greedysearch] Headless Chrome detected — switching to visible mode...\n",
-			);
-			await killChrome();
-			forceRelaunch = true;
-		}
-	}
-
-	const readyAfterModeCheck = forceRelaunch ? false : await probeGreedyChrome();
-	if (readyAfterModeCheck) {
-		// Chrome already running in correct mode — refresh port file, touch activity, register client
-		await refreshPortFile();
-		try {
-			const md = readMetadata();
-			if (md) {
-				touchActivityBL(md);
-				registerClient(md);
-			}
-		} catch {}
-		return;
-	}
-
-	// ── Cross-process launch lock: prevent race between concurrent ensureChrome calls ──
-	const lock = acquireLaunchLock();
-	if (!lock.acquired) {
-		// Another process is launching Chrome — poll until it comes up or we
-		// give up and conclude the other launcher crashed.
-		const deadline = Date.now() + 12000;
-		let reReady = false;
-		while (Date.now() < deadline) {
-			reReady = await probeGreedyChrome(500);
-			if (reReady) break;
-			await new Promise((r) => setTimeout(r, 250));
-		}
-		if (reReady) {
-			await refreshPortFile();
-			return;
-		}
-		// Still not ready — launch ourselves (the other launcher may have crashed)
-	}
-
-	try {
-		// Double-check after acquiring lock (other process may have finished)
-		const reCheck = await probeGreedyChrome(1000);
-		if (reCheck) {
-			await refreshPortFile();
-			return;
-		}
-
-		process.stderr.write(
-			`GreedySearch Chrome not running on port ${GREEDY_PORT} — auto-launching...\n`,
+	// In a process of its own: a search that is cancelled takes its children with it, and Chrome must stay.
+	const args = [LAUNCHER];
+	if (process.env.GREEDY_SEARCH_VISIBLE !== "1") args.push("--headless");
+	const launcher = spawn(process.execPath, args, {
+		stdio: ["ignore", process.stderr, "pipe"],
+	});
+	let reason = "";
+	launcher.stderr.on("data", (data) => (reason += data));
+	await new Promise((resolve, reject) => {
+		launcher.once("error", reject);
+		launcher.once("close", (code) =>
+			code === 0
+				? resolve()
+				: reject(new Error(reason.trim() || "Chrome could not be started.")),
 		);
-		const launchArgs = [join(__dir, "..", "..", "bin", "launch.mjs")];
-		// Headless is the default unless GREEDY_SEARCH_VISIBLE=1
-		if (process.env.GREEDY_SEARCH_VISIBLE !== "1") launchArgs.push("--headless");
-		await new Promise((resolve, reject) => {
-			// Use process.execPath instead of bare "node" so we are not relying on PATH
-			// (SonarCloud S4036).
-			const proc = spawn(process.execPath, launchArgs, {
-				stdio: ["ignore", process.stderr, process.stderr],
-			});
-			proc.on("close", (code) =>
-				code === 0 ? resolve() : reject(new Error("launch.mjs failed")),
-			);
-		});
-	} finally {
-		lock.release();
-	}
+	});
 }
