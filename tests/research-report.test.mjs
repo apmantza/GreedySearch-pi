@@ -22,11 +22,11 @@ before(async () => {
 		copy.path("bin", "search.mjs"),
 		`import { text } from "node:stream/consumers";
 import { writeReport } from "../src/search/research/report.mjs";
-import { runSimpleResearchMode } from "../src/search/simple-research.mjs";
+import { runResearchMode } from "../src/search/research.mjs";
 const query = await text(process.stdin);
-const state = { query, rounds: [], sources: [], questions: [], evidence: [], learnings: query === "learned" ? ["Water is wet"] : [] };
-const result = ["simple", "nothing"].includes(query)
-	? await runSimpleResearchMode({ query, maxSources: 1, writeBundle: false })
+const state = { query, rounds: [], sources: query === "learned" ? [] : [{ id: "S1" }], questions: [], evidence: [], learnings: query === "learned" ? ["Water is wet"] : [] };
+const result = ["one round", "nothing"].includes(query)
+	? await runResearchMode({ query, breadth: 1, iterations: 1, writeBundle: false })
 	: { query, _research: {}, _sources: [{ id: "S1" }], _synthesis: await writeReport(state) };
 console.log(JSON.stringify(result));
 `,
@@ -35,7 +35,7 @@ console.log(JSON.stringify(result));
 	research = (query) => runSearch({ query, depth: "research" }, { cwd: copy.path() });
 });
 
-for (const kind of ["rounds", "simple"])
+for (const kind of ["rounds", "one round"])
 	test(`no report (${kind}): fails, says why, and keeps the sources`, async () => {
 		const result = await research(kind);
 		assert.equal(result.ok, false);
@@ -54,4 +54,5 @@ test("no report: what the rounds learned still counts as an answer", async () =>
 	const result = await research("learned");
 	assert.equal(result.ok, true);
 	assert.equal(result._synthesis.answer, "- Water is wet");
+	assert.match(result._synthesis.error, /Gemini is down/); // it was asked for a report all the same
 });

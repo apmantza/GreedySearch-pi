@@ -83,14 +83,14 @@ function formatAllEnginesResult(
 
 	// If we have a synthesis answer, render it
 	if (synthesis?.answer) {
-		if (research?.mode === "iterative") renderResearchHeader(lines, research);
+		if (research) renderResearchHeader(lines, research);
 		renderSynthesis(lines, synthesis, dedupedSources || [], 6);
 		const synthesizedBy = String(
 			synthesis.synthesizedBy || "configured synthesizer",
 		);
 		lines.push(
-			research?.mode === "iterative"
-				? "*Research mode: iterative planning, source fetching, citation audit, and bundle output*\n"
+			research
+				? "*Research mode: searches, reads and compares sources, and checks the citations*\n"
 				: `*Synthesized by ${synthesizedBy} from multi-engine results and fetched sources*\n`,
 		);
 		return lines.join("\n").trim();

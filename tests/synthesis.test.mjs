@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { askForJson, parseStructuredJson } from "../src/search/model-json.mjs";
 import { parseGeminiJson } from "../src/search/research/text.mjs";
-import { claimsFrom } from "../src/search/simple-research.mjs";
 import { normalizeSynthesizer } from "../src/search/synthesis-runner.mjs";
 import {
 	buildSynthesisPrompt,
@@ -101,11 +100,6 @@ test("research JSON: malformed model output surfaces a parse error", () =>
 		/invalid structured JSON/,
 	));
 
-// Recurrence: simple research wrote claims as {text}, which every reader took for a blank claim.
-test("claims from evidence have the synthesis shape", () =>
-	assert.deepEqual(claimsFrom([{ summary: "x", sourceId: "S2" }]), [
-		{ claim: "x", support: "moderate", sourceIds: ["S2"] },
-	]));
 // Pi Roam refuses a result that breaks the declared schema, so one odd field would lose the whole report.
 test("a report's odd fields are put right or left out", () =>
 	assert.deepEqual(

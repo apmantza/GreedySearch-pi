@@ -72,7 +72,6 @@ export function writeProvenanceSidecar(
 		"",
 		`- **Date:** ${manifest?.startedAt || new Date().toISOString()}`,
 		`- **Duration:** ${manifest?.durationMs ? `${(manifest.durationMs / 1000).toFixed(1)}s` : "unknown"}`,
-		`- **Mode:** ${manifest?.terminationReason === "simple_single_pass" ? "simple (single-pass)" : "iterative"}`,
 		`- **Rounds:** ${manifest?.rounds || rounds?.length || 1}`,
 		"",
 		"## Sources",
